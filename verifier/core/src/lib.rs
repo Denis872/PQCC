@@ -47,11 +47,22 @@ use ml_dsa::{
     VerifyingKey,
 };
 
+/// Parameter sets, re-exported so a caller does not depend on `ml-dsa` directly.
+pub use ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
+
 /// Maximum context string length accepted by FIPS 204 (one byte of length).
 pub const MAX_CONTEXT_LEN: usize = 255;
 
 /// Length of the seed that deterministic key generation expands (FIPS 204, ξ).
 pub const SEED_LEN: usize = 32;
+
+/// FIPS 204 context string for vault withdrawal authorization.
+///
+/// The vault signs a domain-separated digest that already binds the chain, the
+/// vault address and the nonce. The context string separates this use of ML-DSA
+/// from any other: a signature made for a vote or a batch can never verify as a
+/// withdrawal, even with the same key. See `docs/crypto-spec.md`, context tags.
+pub const CONTEXT_VAULT: &[u8] = b"vault";
 
 /// Errors returned by this crate.
 ///
