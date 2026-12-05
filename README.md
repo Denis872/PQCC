@@ -53,6 +53,7 @@ Internal documents are written in Russian; code and public pages are in English.
 | [docs/dev-plan.md](docs/dev-plan.md) | execution plan for Phase 0–2: weeks, tasks, tests, audit, budget |
 | [docs/P0-analysis.md](docs/P0-analysis.md) | feasibility, market, competitors, boundary analysis |
 | [docs/client-journey.md](docs/client-journey.md) | client journey model and interview hypotheses |
+| [docs/interview-kit.md](docs/interview-kit.md) | outreach letter, interview script, target fit assessment |
 | [docs/adr/](docs/adr/README.md) | architecture decision records |
 | [PQCC_decision_register.xlsx](PQCC_decision_register.xlsx) | 304 decisions in 23 domains |
 | [docs/crypto-spec.md](docs/crypto-spec.md) | key, address and signature formats |

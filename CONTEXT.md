@@ -72,6 +72,7 @@ PQCC — некастодиальное постквантовое смарт-х
 | [docs/toolchain.md](docs/toolchain.md) | Что установлено, чем мерить размер и газ, почему нет cargo-stylus | Перед спайком |
 | [docs/dev-plan.md](docs/dev-plan.md) | План разработки Phase 0–2: недели, задачи, тесты, аудит, бюджет, риски | При старте и на каждом weekly review |
 | [docs/client-journey.md](docs/client-journey.md) | Путь клиента: пять двигателей решения, где ломается воронка, вопросы для интервью | Перед интервью и пилотами |
+| [docs/interview-kit.md](docs/interview-kit.md) | Письмо, 12 вопросов, оценка 10 целей по fit, таблица заметок | На неделе 2, перед каждым звонком |
 | [PLAN.md](PLAN.md) | План L1 (Phase 3+), не текущая фаза | Только при Gate 2 |
 | [build_parts/](build_parts/build_decision_register.py) | Скрипты сборки реестра (данные + решения + xlsx) | При правке реестра |
 | Branding_visual_*.png | Референс для лендинга; hero-кадр сайта | `site/` |
