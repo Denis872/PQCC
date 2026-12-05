@@ -16,6 +16,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 USES = re.compile(r"^(\./|docker://|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[A-Za-z0-9_.-]+$)")
 
+# A version in a uses reference resolves against the action repository, not the
+# toolchain registry: dtolnay/rust-toolchain@1.100.1 fails before any job starts.
+USES_TOOLCHAIN_REF = re.compile(r"^dtolnay/rust-toolchain@")
+VERSION_REF = re.compile(r"^\d+\.\d+\.\d+$")
+
 # job-level `if` runs before the steps exist and cannot read their outputs:
 # hashFiles, steps and env are only available inside a step.
 JOB_IF_FORBIDDEN = ("hashFiles(", "steps.", "env.")
@@ -105,6 +110,14 @@ def check_workflow(path, rel):
                 fail(errors, "%s step %d has both uses and run" % (where, index))
             if not uses and "run" not in step:
                 fail(errors, "%s step %d has neither uses nor run" % (where, index))
+            if uses and USES.match(str(uses)):
+                reference = str(uses).rsplit("@", 1)[-1]
+                if USES_TOOLCHAIN_REF.match(str(uses)) and VERSION_REF.match(reference):
+                    fail(
+                        errors,
+                        "%s step %d: dtolnay/rust-toolchain takes a toolchain name in the "
+                        "ref, not a version; pass the version through with.toolchain" % (where, index),
+                    )
     return errors
 
 
