@@ -53,7 +53,8 @@ jobs:
           key: cargo-stylus-0.10.10-${{ runner.os }}
 
       - name: Report the cargo-stylus cache
-        run: echo "cargo-stylus cache hit: ${{ steps.stylus-cache.outputs.cache-hit }}"
+        run: |
+          echo "cargo-stylus cache hit: ${{ steps.stylus-cache.outputs.cache-hit }}"
 
       - name: Install cargo-stylus
         if: steps.stylus-cache.outputs.cache-hit != 'true'
