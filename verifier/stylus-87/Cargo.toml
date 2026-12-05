@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "pqcc-verifier-87"
 description = "ML-DSA-44 verifier contract for Arbitrum Stylus"
 version.workspace = true

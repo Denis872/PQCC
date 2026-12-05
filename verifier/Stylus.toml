@@ -1,1 +1,5 @@
-﻿[workspace]
+[workspace]
+
+# cargo-stylus requires this table even when it is empty: networks are passed on
+# the command line during deployment, not pinned in the repository.
+[workspace.networks]

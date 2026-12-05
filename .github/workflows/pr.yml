@@ -1,4 +1,4 @@
-﻿name: pr
+name: pr
 
 on:
   pull_request:
@@ -85,6 +85,9 @@ jobs:
 
       - name: Workflow definitions
         run: python ops/ci/check_workflows.py
+
+      - name: Text encoding
+        run: python ops/ci/check_encoding.py
 
   rust:
     name: rust

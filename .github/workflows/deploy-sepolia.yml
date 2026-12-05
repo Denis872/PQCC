@@ -7,6 +7,10 @@ on:
         description: "Send one verify call per contract and record gas used"
         type: boolean
         default: true
+      params:
+        description: "Parameter sets to process, comma separated: 44,65,87"
+        type: string
+        default: "44,65,87"
 
 permissions:
   contents: write
@@ -48,6 +52,9 @@ jobs:
           path: ~/.cargo/bin/cargo-stylus
           key: cargo-stylus-0.10.10-${{ runner.os }}
 
+      - name: Report the cargo-stylus cache
+        run: echo "cargo-stylus cache hit: ${{ steps.stylus-cache.outputs.cache-hit }}"
+
       - name: Install cargo-stylus
         if: steps.stylus-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-stylus --version 0.10.10 --locked
@@ -66,10 +73,15 @@ jobs:
         env:
           RPC_URL: ${{ secrets.SEPOLIA_RPC_URL }}
           DEPLOYER_KEY: ${{ secrets.SEPOLIA_DEPLOYER_KEY }}
+          PARAMS: ${{ inputs.params }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/deploy"
-          for n in 44 65 87; do
+          for n in $(echo "$PARAMS" | tr ',' ' '); do
+            case "$n" in
+              44|65|87) ;;
+              *) echo "::error::unsupported parameter set: $n"; exit 1 ;;
+            esac
             echo "::group::ML-DSA-$n"
             (
               cd "stylus-$n"
@@ -104,11 +116,12 @@ jobs:
         env:
           RPC_URL: ${{ secrets.SEPOLIA_RPC_URL }}
           DEPLOYER_KEY: ${{ secrets.SEPOLIA_DEPLOYER_KEY }}
+          PARAMS: ${{ inputs.params }}
         run: |
           set -euo pipefail
           cd verifier
           cargo build --release -p pqcc-bench
-          for n in 44 65 87; do
+          for n in $(echo "$PARAMS" | tr ',' ' '); do
             fixture=$("./target/release/pqcc-bench" "$n")
             public_key=$(jq -r .public_key <<<"$fixture")
             signature=$(jq -r .signature <<<"$fixture")

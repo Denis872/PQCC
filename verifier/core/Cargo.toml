@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "pqcc-ml-dsa"
 description = "ML-DSA (FIPS 204) wrapper shared by the verifier, the wallet and the CLI"
 version.workspace = true

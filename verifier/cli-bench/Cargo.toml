@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "pqcc-bench"
 description = "Emits a signing fixture for gas measurement on a live network"
 version.workspace = true
