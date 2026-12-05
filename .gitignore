@@ -1,0 +1,49 @@
+# Rust
+target/
+**/*.rs.bk
+*.pdb
+
+# Stylus / Arbitrum builds
+*.wasm.opt
+.build/
+deployments/local.json
+
+# Foundry
+out/
+cache/
+broadcast/
+coverage/
+lcov.info
+
+# Node / wallet
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Python (register build scripts)
+__pycache__/
+*.pyc
+.venv/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs and scratch
+*.log
+.tmp/

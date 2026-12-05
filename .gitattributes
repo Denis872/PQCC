@@ -1,0 +1,20 @@
+# Normalize line endings; keep binaries untouched.
+* text=auto eol=lf
+
+*.rs   text
+*.sol  text
+*.toml text
+*.md   text
+*.json text
+*.yml  text
+*.yaml text
+*.csv  text
+*.ps1  text
+*.sh   text
+
+*.png  binary
+*.webp binary
+*.jpg  binary
+*.ico  binary
+*.xlsx binary
+*.pdf  binary
