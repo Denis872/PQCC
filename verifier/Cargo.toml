@@ -1,6 +1,6 @@
-[workspace]
+﻿[workspace]
 resolver = "2"
-members = ["core"]
+members = ["core", "stylus-44", "stylus-65", "stylus-87"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,11 @@ publish = false
 [workspace.dependencies]
 ml-dsa = { version = "0.1.2", default-features = false }
 hybrid-array = { version = "0.4", default-features = false }
+stylus-sdk = "0.10.10"
 
 [profile.release]
 panic = "abort"
+# stylus-proc emits cfg(contract-client-gen); declare it so -D warnings stays useful
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("contract-client-gen"))'] }
+

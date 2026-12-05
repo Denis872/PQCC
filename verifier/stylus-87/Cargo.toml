@@ -1,0 +1,23 @@
+﻿[package]
+name = "pqcc-verifier-87"
+description = "ML-DSA-44 verifier contract for Arbitrum Stylus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pqcc-ml-dsa = { path = "../core", default-features = false }
+stylus-sdk.workspace = true
+
+[features]
+# Prints the Solidity ABI of the contract to stdout on a host build.
+export-abi = ["stylus-sdk/export-abi"]
+
+[lints]
+workspace = true
+
