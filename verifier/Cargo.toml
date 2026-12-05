@@ -1,6 +1,6 @@
 ﻿[workspace]
 resolver = "2"
-members = ["core", "stylus-44", "stylus-65", "stylus-87"]
+members = ["core", "cli-bench", "stylus-44", "stylus-65", "stylus-87"]
 
 [workspace.package]
 version = "0.1.0"

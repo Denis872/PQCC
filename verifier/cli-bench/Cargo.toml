@@ -1,0 +1,20 @@
+﻿[package]
+name = "pqcc-bench"
+description = "Emits a signing fixture for gas measurement on a live network"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "pqcc-bench"
+path = "src/main.rs"
+
+[dependencies]
+pqcc-ml-dsa = { path = "../core", features = ["sign"] }
+hex = "0.4"
+
+[lints]
+workspace = true
+

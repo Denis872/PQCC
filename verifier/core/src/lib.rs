@@ -43,12 +43,14 @@ use core::convert::TryFrom;
 use core::fmt;
 
 use ml_dsa::{
-    EncodedSignature, EncodedVerifyingKey, Keypair, MlDsaParams, Seed, Signature, SigningKey,
-    VerifyingKey,
+    EncodedSignature, EncodedVerifyingKey, Keypair, Seed, Signature, SigningKey, VerifyingKey,
 };
 
 /// Parameter sets, re-exported so a caller does not depend on `ml-dsa` directly.
 pub use ml_dsa::{MlDsa44, MlDsa65, MlDsa87};
+
+/// Trait bound for a parameter set, re-exported for generic callers.
+pub use ml_dsa::MlDsaParams;
 
 /// Maximum context string length accepted by FIPS 204 (one byte of length).
 pub const MAX_CONTEXT_LEN: usize = 255;
