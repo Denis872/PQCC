@@ -116,13 +116,26 @@ jobs:
         run: cargo clippy -p pqcc-ml-dsa --all-targets --all-features -- -D warnings
 
       - name: Lints, contracts for wasm
-        run: cargo clippy --workspace --exclude pqcc-bench --target wasm32-unknown-unknown -- -D warnings
+        run: cargo clippy --workspace --exclude pqcc-bench --lib --target wasm32-unknown-unknown -- -D warnings
 
       - name: Tests
         run: cargo test -p pqcc-ml-dsa
 
       - name: Tests with signing enabled
         run: cargo test -p pqcc-ml-dsa --features sign
+
+      - name: Contract ABI still exposes verify(bytes,bytes,bytes32)
+        run: |
+          set -euo pipefail
+          for n in 44 65 87; do
+            abi=$(cargo run -q -p "pqcc-verifier-$n" --features export-abi)
+            if ! grep -q "function verify(bytes calldata public_key, bytes calldata signature, bytes32 digest)" <<<"$abi"; then
+              echo "::error::ML-DSA-$n ABI does not expose the expected verify signature"
+              echo "$abi"
+              exit 1
+            fi
+            echo "ML-DSA-$n ABI: ok"
+          done
 
   wasm-size:
     name: wasm size gate
@@ -148,7 +161,7 @@ jobs:
         run: pip install --disable-pip-version-check brotli
 
       - name: Build every Stylus crate
-        run: cargo build --release --workspace --exclude pqcc-bench --target wasm32-unknown-unknown
+        run: cargo build --release --lib --workspace --exclude pqcc-bench --target wasm32-unknown-unknown
         working-directory: verifier
 
       - name: Compressed size must stay under 22 KB per build
