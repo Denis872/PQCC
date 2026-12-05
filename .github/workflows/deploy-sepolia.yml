@@ -3,6 +3,13 @@ name: deploy-sepolia
 on:
   workflow_dispatch:
     inputs:
+      network:
+        description: "Where to deploy"
+        type: choice
+        options:
+          - devnode
+          - sepolia
+        default: devnode
       measure_gas:
         description: "Send one verify call per contract and record gas used"
         type: boolean
@@ -16,7 +23,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: deploy-sepolia
+  group: deploy-${{ inputs.network }}
   cancel-in-progress: false
 
 env:
@@ -24,7 +31,7 @@ env:
 
 jobs:
   deploy:
-    name: deploy verifiers to Arbitrum Sepolia
+    name: deploy verifiers
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -61,14 +68,46 @@ jobs:
         if: steps.stylus-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-stylus --version 0.10.10 --locked
 
-      - name: Check that the secrets are present
-        env:
-          RPC_URL: ${{ secrets.SEPOLIA_RPC_URL }}
-          DEPLOYER_KEY: ${{ secrets.SEPOLIA_DEPLOYER_KEY }}
+      - name: Start the local Nitro devnode
+        if: ${{ inputs.network == 'devnode' }}
         run: |
           set -euo pipefail
-          [ -n "$RPC_URL" ] || { echo "::error::SEPOLIA_RPC_URL is not set"; exit 1; }
-          [ -n "$DEPLOYER_KEY" ] || { echo "::error::SEPOLIA_DEPLOYER_KEY is not set"; exit 1; }
+          docker run -d --name nitro-devnode -p 8547:8547 \
+            offchainlabs/nitro-node:v3.11.1-8512b8c \
+            --dev --http.addr 0.0.0.0 --http.api=net,web3,eth,debug
+          for attempt in $(seq 1 90); do
+            if curl -sf -X POST -H 'Content-Type: application/json' \
+              --data '{"jsonrpc":"2.0","id":1,"method":"net_version","params":[]}' \
+              http://localhost:8547/ | grep -q result; then
+              echo "devnode is up after ${attempt} attempts"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the devnode did not start"
+          docker logs nitro-devnode | tail -50
+          exit 1
+
+      - name: Resolve the target network
+        env:
+          NETWORK: ${{ inputs.network }}
+          SEPOLIA_RPC: ${{ secrets.SEPOLIA_RPC_URL }}
+          SEPOLIA_KEY: ${{ secrets.SEPOLIA_DEPLOYER_KEY }}
+        run: |
+          set -euo pipefail
+          echo "NETWORK=$NETWORK" >> "$GITHUB_ENV"
+          if [ "$NETWORK" = "sepolia" ]; then
+            [ -n "$SEPOLIA_RPC" ] || { echo "::error::SEPOLIA_RPC_URL is not set"; exit 1; }
+            [ -n "$SEPOLIA_KEY" ] || { echo "::error::SEPOLIA_DEPLOYER_KEY is not set"; exit 1; }
+            echo "RPC_URL=$SEPOLIA_RPC" >> "$GITHUB_ENV"
+            echo "DEPLOYER_KEY=$SEPOLIA_KEY" >> "$GITHUB_ENV"
+            echo "CHAIN_ID=421614" >> "$GITHUB_ENV"
+          else
+            # Public test key of the Nitro devnode, funded by the node itself.
+            echo "RPC_URL=http://localhost:8547" >> "$GITHUB_ENV"
+            echo "DEPLOYER_KEY=b6b15c8cb491557369f3c7d2c287b053eb229daa9c22138887752191c9520659" >> "$GITHUB_ENV"
+            echo "CHAIN_ID=412346" >> "$GITHUB_ENV"
+          fi
 
       - name: Show the toolchain and the target directory
         working-directory: verifier
@@ -87,8 +126,6 @@ jobs:
       - name: Check and deploy each verifier
         working-directory: verifier
         env:
-          RPC_URL: ${{ secrets.SEPOLIA_RPC_URL }}
-          DEPLOYER_KEY: ${{ secrets.SEPOLIA_DEPLOYER_KEY }}
           PARAMS: ${{ inputs.params }}
         run: |
           set -euo pipefail
@@ -148,8 +185,6 @@ jobs:
       - name: Measure verification gas
         if: ${{ inputs.measure_gas }}
         env:
-          RPC_URL: ${{ secrets.SEPOLIA_RPC_URL }}
-          DEPLOYER_KEY: ${{ secrets.SEPOLIA_DEPLOYER_KEY }}
           PARAMS: ${{ inputs.params }}
         run: |
           set -euo pipefail
@@ -178,7 +213,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p deployments
-          record=deployments/sepolia.json
+          record="deployments/${NETWORK}.json"
 
           # A run may cover a subset of the parameter sets, so the record is merged
           # rather than replaced: an earlier deployment must survive a partial rerun.
@@ -204,12 +239,14 @@ jobs:
           done
 
           jq \
+            --arg network "$NETWORK" \
+            --argjson chain_id "$CHAIN_ID" \
             --arg commit "$GITHUB_SHA" \
             --arg run "$GITHUB_RUN_ID" \
             --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '. + {
-               network: "arbitrum-sepolia",
-               chain_id: 421614,
+               network: $network,
+               chain_id: $chain_id,
                commit: $commit,
                run_id: $run,
                recorded_at: $at
@@ -222,10 +259,14 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add deployments/sepolia.json
+          git add "deployments/${NETWORK}.json"
           if git diff --cached --quiet; then
             echo "no changes to record"
             exit 0
           fi
-          git commit -m "chore(deploy): record the Arbitrum Sepolia deployment and verify gas"
+          git commit -m "chore(deploy): record the ${NETWORK} deployment and verify gas"
           git push origin "HEAD:${{ github.ref_name }}"
+
+      - name: Stop the devnode
+        if: always() && inputs.network == 'devnode'
+        run: docker rm -f nitro-devnode || true
