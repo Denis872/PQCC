@@ -36,16 +36,20 @@ binary under the limit and keep the audit surface small.
 
 ## Status
 
-The shared core and the three Stylus wrappers are implemented. Contracts build for
-`wasm32-unknown-unknown` and pass the compressed-size gate with measured numbers
-(19.9–20.7 KB, see [benchmarks](../docs/benchmarks.md)); the core passes the NIST
+The shared core and the three Stylus wrappers are implemented, deployed and
+measured. Contracts build for `wasm32-unknown-unknown`, pass the compressed-size
+gate (15.8-16.4 KB as reported by `cargo stylus`), and the core passes the NIST
 ACVP vectors for all three parameter sets.
 
 | Component | Status |
 |---|---|
 | `core/` | implemented, ACVP vectors pass |
-| `stylus-44/`, `stylus-65/`, `stylus-87/` | implemented, build for wasm32, 19.9–20.7 KB compressed |
-| `cli-bench/` | not implemented |
+| `stylus-44/`, `stylus-65/`, `stylus-87/` | deployed on a devnode, 373k / 559k / 856k gas per verification |
+| `cli-bench/` | implemented, generates the signing fixture for measurement |
+
+The gas numbers are above the Gate 0 threshold for ML-DSA-65 and ML-DSA-87; see
+[docs/benchmarks.md](../docs/benchmarks.md) for the conditions and the cost
+estimate.
 
 ### Built for wasm only
 
