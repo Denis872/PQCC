@@ -189,7 +189,18 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@v1
         if: ${{ inputs.measure_gas }}
 
-      - name: Measure verification gas
+      - name: Prepare the devnode for measurement
+        if: ${{ inputs.network == 'devnode' && inputs.measure_gas }}
+        run: |
+          set -euo pipefail
+          # The dev node starts with a non-zero L1 data price. The stylus-tools devnet
+          # setup zeroes it, so gas numbers describe execution instead of posting.
+          cast send 0x00000000000000000000000000000000000000FF "becomeChainOwner()" \
+            --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY"
+          cast send 0x0000000000000000000000000000000000000070 "setL1PricePerUnit(uint256)" 0 \
+            --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY"
+
+      - name: Cache the contracts and measure verification gas
         if: ${{ inputs.measure_gas }}
         env:
           PARAMS: ${{ inputs.params }}
@@ -198,20 +209,35 @@ jobs:
           cd verifier
           cargo build --release -p pqcc-bench
           for n in $(echo "$PARAMS" | tr ',' ' '); do
+            name="ADDRESS_$n"
+            address="${!name}"
+
+            # The first call to an uncached contract pays for loading its code into
+            # ArbOS: three contracts reported 32M-60M gas before caching. A zero bid
+            # removes that one-time cost, so the numbers below describe a normal call.
+            cargo stylus cache bid "$address" 0 \
+              --endpoint "$RPC_URL" --private-key "$DEPLOYER_KEY"
+
             fixture=$("./target/release/pqcc-bench" "$n")
             public_key=$(jq -r .public_key <<<"$fixture")
             signature=$(jq -r .signature <<<"$fixture")
             digest=$(jq -r .digest <<<"$fixture")
 
-            name="ADDRESS_$n"
-            address="${!name}"
+            send() {
+              cast send "$address" 'verify(bytes,bytes,bytes32)' \
+                "$public_key" "$signature" "$digest" \
+                --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY" --json
+            }
 
-            receipt=$(cast send "$address" 'verify(bytes,bytes,bytes32)' \
-              "$public_key" "$signature" "$digest" \
-              --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY" --json)
-            gas=$(jq -r .gasUsed <<<"$receipt")
-            echo "ML-DSA-$n verify gas: $gas"
-            echo "GAS_$n=$gas" >> "$GITHUB_ENV"
+            cold=$(jq -r .gasUsed <<<"$(send)")
+            warm=$(jq -r .gasUsed <<<"$(send)")
+            # cast prints gasUsed as a hex string; bash arithmetic reads it directly.
+            cold_dec=$((cold))
+            warm_dec=$((warm))
+
+            echo "ML-DSA-$n verify gas: first call $cold_dec, second call $warm_dec"
+            echo "GAS_${n}_COLD=$cold_dec" >> "$GITHUB_ENV"
+            echo "GAS_$n=$warm_dec" >> "$GITHUB_ENV"
           done
 
       - name: Write the deployment record
@@ -235,11 +261,14 @@ jobs:
             address="${!name}"
             gas_name="GAS_$n"
             gas="${!gas_name:-}"
+            cold_name="GAS_${n}_COLD"
+            cold="${!cold_name:-}"
 
-            jq --arg key "mldsa$n" --arg address "$address" --arg gas "$gas" \
+            jq --arg key "mldsa$n" --arg address "$address" --arg gas "$gas" --arg cold "$cold" \
               '.verifiers[$key] = {
                  address: $address,
-                 verify_gas: ($gas | if . == "" then null else tonumber end)
+                 verify_gas: ($gas | if . == "" then null else tonumber end),
+                 first_call_gas: ($cold | if . == "" then null else tonumber end)
                }' \
               "$RUNNER_TEMP/deploy/record.json" > "$RUNNER_TEMP/deploy/record.next"
             mv "$RUNNER_TEMP/deploy/record.next" "$RUNNER_TEMP/deploy/record.json"
