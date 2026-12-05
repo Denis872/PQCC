@@ -1,4 +1,4 @@
-﻿name: pr
+name: pr
 
 on:
   pull_request:
@@ -112,6 +112,9 @@ jobs:
 
       - name: Tests
         run: cargo test --all
+
+      - name: Tests with signing enabled
+        run: cargo test -p pqcc-ml-dsa --features sign
 
   wasm-size:
     name: wasm size gate
