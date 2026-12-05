@@ -9,6 +9,7 @@ into the repository.
 | Path | Purpose |
 |---|---|
 | `github-setup.md` | repository creation, branch protection, required secrets |
+| `hosting/` | nginx and systemd configuration for the landing page |
 | `runbooks/` | incident, pause, communication — planned, week 9 |
 | `monitoring/` | alerts on vault events and TVL — planned, week 9 |
 | `deploy/` | deployment procedures per network — planned, week 2 |
