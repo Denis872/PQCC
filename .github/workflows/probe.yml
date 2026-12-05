@@ -1,0 +1,22 @@
+name: probe
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Initialize SHA-256 repository
+        run: git init --object-format=sha256 "$GITHUB_WORKSPACE"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Report
+        run: |
+          git rev-parse --show-object-format
+          git log -1 --format=%H
+          ls -1 | head -5
