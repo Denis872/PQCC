@@ -26,6 +26,10 @@ def collect(root, files):
     found = list(files)
     if root:
         for dirpath, _dirnames, filenames in os.walk(root):
+            # Cargo keeps a copy of each artifact under build/<crate>/<hash>/out;
+            # counting both would report every contract twice.
+            if "build" in dirpath.split(os.sep):
+                continue
             for name in filenames:
                 if name.endswith(".wasm") and not name.endswith(".opt.wasm"):
                     found.append(os.path.join(dirpath, name))
