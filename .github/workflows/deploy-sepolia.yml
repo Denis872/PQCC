@@ -193,11 +193,15 @@ jobs:
         if: ${{ inputs.network == 'devnode' && inputs.measure_gas }}
         run: |
           set -euo pipefail
-          # The dev node starts with a non-zero L1 data price. The stylus-tools devnet
-          # setup zeroes it, so gas numbers describe execution instead of posting.
+          # Reproduces the setup stylus-tools applies to its own devnet before
+          # measuring: take ownership, zero the L1 data price so gas describes
+          # execution, and register the cache manager that `cache bid` needs.
           cast send 0x00000000000000000000000000000000000000FF "becomeChainOwner()" \
             --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY"
           cast send 0x0000000000000000000000000000000000000070 "setL1PricePerUnit(uint256)" 0 \
+            --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY"
+          cast send 0x0000000000000000000000000000000000000070 "addWasmCacheManager(address)" \
+            0x2F8Bd4EaB69764c105aDd7dE7CB0402557a44E6f \
             --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY"
 
       - name: Cache the contracts and measure verification gas
