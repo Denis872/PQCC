@@ -38,13 +38,13 @@ binary under the limit and keep the audit surface small.
 
 The shared core and the three Stylus wrappers are implemented. Contracts build for
 `wasm32-unknown-unknown` and pass the compressed-size gate with measured numbers
-(18.7–19.8 KB, see [benchmarks](../docs/benchmarks.md)); the core passes the NIST
+(19.9–20.7 KB, see [benchmarks](../docs/benchmarks.md)); the core passes the NIST
 ACVP vectors for all three parameter sets.
 
 | Component | Status |
 |---|---|
 | `core/` | implemented, ACVP vectors pass |
-| `stylus-44/`, `stylus-65/`, `stylus-87/` | implemented, build for wasm32, 18.7–19.8 KB compressed |
+| `stylus-44/`, `stylus-65/`, `stylus-87/` | implemented, build for wasm32, 19.9–20.7 KB compressed |
 | `cli-bench/` | not implemented |
 
 ### Built for wasm only

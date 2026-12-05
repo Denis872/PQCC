@@ -20,8 +20,8 @@ PQCC — некастодиальное постквантовое смарт-х
 | Реестр решений | 304 вопроса, 57 решений, 2 в работе, 231 открыто (почти все — про L1, не блокируют) |
 | ADR | 0001 (vault вместо L1), 0002 (без токена), 0003 (ML-DSA-44 + Stylus), 0004 (ML-DSA-87 третьим верификатором) |
 | Спайк верификатора | **Не сделан.** Это следующее действие |
-| Тулчейн | Rust 1.100.1 + wasm32 + brotli установлены и проверены; `cargo-stylus` на Windows не собирается — [docs/toolchain.md](docs/toolchain.md) |
-| Код | Репозиторий: github.com/Denis872/PQCC, объекты SHA-256, CI зелёный. Задачи 1.1 (кроме branch protection), 1.2, 1.3, 1.4 закрыты. Верификатор: ядро + три Stylus-контракта 44/65/87, 18.7–19.8 КБ сжатого. Задача 1.5 в работе: RPC Sepolia проверен (chainId 421614), деплоер пополнен 0.05 ETH, `cli-bench` и `deploy-sepolia.yml` готовы, нужны секреты репозитория. Газа пока нет |
+| Тулчейн | Закреплён rustc 1.91.0 (`rust-toolchain.toml`): этого требует `cargo stylus`, и только до 1.99 cargo складывал артефакт в `release/deps/`, где CLI его ищет. Локально стоят 1.91.0 и 1.100.1; на Windows `cargo-stylus` не собирается — [docs/toolchain.md](docs/toolchain.md) |
+| Код | Репозиторий: github.com/Denis872/PQCC, объекты SHA-256, CI зелёный. Задачи 1.1 (кроме branch protection), 1.2, 1.3, 1.4 закрыты. Верификатор: ядро + три Stylus-контракта 44/65/87, 19.9–20.7 КБ сжатого на 1.91.0. Задача 1.5 в работе: RPC Sepolia проверен (chainId 421614), деплоер пополнен 0.05 ETH, `cli-bench` и `deploy-sepolia.yml` готовы, нужны секреты репозитория. Газа пока нет |
 | Деплой | `deploy-sepolia.yml` (ручной запуск): `cargo stylus check` + деплой трёх верификаторов + один вызов verify + запись `deployments/sepolia.json`. Секреты: `SEPOLIA_RPC_URL`, `SEPOLIA_DEPLOYER_KEY` |
 | Лендинг | Прототип готов: `site/` (English landing, production photos 02/05/08, Team) |
 | Дизайн-партнёры | Не найдены (нужны 3 LOI для Gate 0) |
