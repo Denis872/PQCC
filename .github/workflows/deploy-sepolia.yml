@@ -123,32 +123,6 @@ jobs:
         working-directory: verifier
         run: cargo build --release --lib --target wasm32-unknown-unknown
 
-      - name: Probe how cargo-stylus resolves the artifact
-        working-directory: verifier
-        run: |
-          set -euo pipefail
-          echo "=== workspace build ==="
-          target=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)
-          echo "target_directory: $target"
-          ls -la "$target/wasm32-unknown-unknown/release" | head -20
-          echo "--- deps ---"
-          ls -la "$target/wasm32-unknown-unknown/release/deps" 2>&1 | head -20
-
-          echo "=== the same build cargo-stylus runs, from the crate directory ==="
-          (
-            cd stylus-44
-            cargo build --lib --locked --release --target wasm32-unknown-unknown
-            inner_target=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)
-            echo "inner target_directory: $inner_target"
-            echo "CARGO_TARGET_DIR: ${CARGO_TARGET_DIR:-unset}"
-            ls -la "$inner_target/wasm32-unknown-unknown/release" | head -20
-            echo "--- inner deps ---"
-            ls -la "$inner_target/wasm32-unknown-unknown/release/deps" 2>&1 | head -20
-            test -f "$inner_target/wasm32-unknown-unknown/release/deps/pqcc_verifier_44.wasm" \
-              && echo "RESULT: deps artifact present" \
-              || echo "RESULT: deps artifact ABSENT"
-          )
-
       - name: Check and deploy each verifier
         working-directory: verifier
         env:
@@ -189,7 +163,7 @@ jobs:
               cargo stylus check \
                 --contract "pqcc-verifier-$n" \
                 --endpoint "$RPC_URL" 2>&1 | tee "$RUNNER_TEMP/deploy/check-$n.log"
-              RUST_LOG=debug cargo stylus deploy \
+              cargo stylus deploy \
                 --contract "pqcc-verifier-$n" \
                 --endpoint "$RPC_URL" \
                 --private-key "$DEPLOYER_KEY" \
