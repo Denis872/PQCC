@@ -21,7 +21,7 @@ PQCC — некастодиальное постквантовое смарт-х
 | ADR | 0001 (vault вместо L1), 0002 (без токена), 0003 (ML-DSA-44 + Stylus), 0004 (ML-DSA-87 третьим верификатором) |
 | Спайк верификатора | **Не сделан.** Это следующее действие |
 | Тулчейн | Rust 1.100.1 + wasm32 + brotli установлены и проверены; `cargo-stylus` на Windows не собирается — [docs/toolchain.md](docs/toolchain.md) |
-| Код | Репозиторий: github.com/Denis872/PQCC, объекты SHA-256. CI (`pr.yml`, `security.yml`) зелёный на `main`. Задача 1.2 закрыта; 1.1 закрыта, кроме branch protection. Контрактов и кошелька нет |
+| Код | Репозиторий: github.com/Denis872/PQCC, объекты SHA-256, CI зелёный. Задачи 1.1 (кроме branch protection) и 1.2 закрыты. Верификатор: ядро `verifier/core` (ML-DSA 44/65/87, ACVP KAT) — задача 1.3 закрыта. Stylus-обёрток, контрактов и кошелька нет |
 | Лендинг | Прототип готов: `site/` (English landing, production photos 02/05/08, Team) |
 | Дизайн-партнёры | Не найдены (нужны 3 LOI для Gate 0) |
 | Юрлицо | Не создано |

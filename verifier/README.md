@@ -36,7 +36,35 @@ binary under the limit and keep the audit surface small.
 
 ## Status
 
-Not implemented. The size spike is week 1 of [docs/dev-plan.md](../docs/dev-plan.md).
+The shared core is implemented and green: `core/` exposes ML-DSA-44, 65 and 87
+behind one generic API, and the NIST ACVP known-answer tests pass for all three
+parameter sets, including negative cases. The three Stylus wrappers are next.
+
+| Component | Status |
+|---|---|
+| `core/` | implemented, ACVP vectors pass |
+| `stylus-44/`, `stylus-65/`, `stylus-87/` | not implemented |
+| `cli-bench/` | not implemented |
+
+## Core API
+
+`core/` is generic over the parameter set, so a verifier build monomorphises one
+set and a test binary exercises all three:
+
+```rust
+// verification, no_std, no alloc
+pqcc_ml_dsa::verify::<MlDsa65>(&public_key, &signature, message, context)?;
+
+// key derivation from the 32-byte seed
+pqcc_ml_dsa::public_key_from_seed::<MlDsa65>(&seed, &mut public_key)?;
+
+// signing, feature "sign", wallet and CLI only
+pqcc_ml_dsa::sign_deterministic::<MlDsa65>(&seed, message, context, &mut signature)?;
+```
+
+Verification is the only operation compiled into a verifier contract. Signing is
+behind the `sign` feature on purpose: it must never be part of the on-chain
+binary.
 
 ## Measurement
 
