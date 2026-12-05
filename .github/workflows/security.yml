@@ -1,4 +1,4 @@
-name: security
+﻿name: security
 
 on:
   pull_request:
@@ -18,7 +18,7 @@ jobs:
       dependencies: ${{ steps.scan.outputs.dependencies }}
       contracts: ${{ steps.scan.outputs.contracts }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - name: Scan repository layout
@@ -32,7 +32,7 @@ jobs:
     name: secret scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
           fetch-depth: 0
@@ -47,7 +47,7 @@ jobs:
     if: ${{ needs.detect.outputs.dependencies == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - uses: EmbarkStudios/cargo-deny-action@v2
@@ -60,7 +60,7 @@ jobs:
     if: ${{ needs.detect.outputs.contracts == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - uses: foundry-rs/foundry-toolchain@v1

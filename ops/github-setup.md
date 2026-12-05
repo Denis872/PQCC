@@ -93,6 +93,26 @@ resistance is 80 bits against 128 for SHA-256. Git's own defence detects known
 collision attacks but does not restore the margin. Git 3.0 is expected to default
 to SHA-256, so a new repository in 2026 starts on the current standard.
 
+### Tooling constraints, verified on 5 December 2026
+
+| Tool | Behaviour |
+|---|---|
+| `git` 2.49, local | clone, fetch and push work; object IDs are 64 hex characters |
+| `actions/checkout@v4` | **fails on every job**: it initialises a SHA-1 repository and the fetch dies with `mismatched algorithms: client sha1; server sha256`. Pre-initialising the workspace with `git init --object-format=sha256` does not help, because the action re-initialises its own repository |
+| `actions/checkout@v7` | **works**, confirmed by a green probe run |
+
+Consequences:
+
+1. Every workflow must use `actions/checkout@v7` or newer. A pinned older version
+   breaks the whole pipeline, and the failure message points at git, not at the
+   action, which costs an hour of diagnosis.
+2. Any third-party action that clones the repository itself must be tested against
+   SHA-256 before adoption. Most actions receive an already checked-out workspace
+   and are unaffected.
+3. Local scripts that parse a commit hash must accept 64 characters. A 40-character
+   assumption fails silently by truncation.
+
+
 ## 7. CI workflows
 
 | Workflow | Trigger | Jobs |

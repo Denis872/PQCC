@@ -20,7 +20,7 @@ jobs:
       verifier: ${{ steps.scan.outputs.verifier }}
       contracts: ${{ steps.scan.outputs.contracts }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - name: Scan repository layout
@@ -34,7 +34,7 @@ jobs:
     name: repository hygiene
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - name: Conflict markers
@@ -70,7 +70,7 @@ jobs:
     name: documentation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - uses: actions/setup-python@v5
@@ -95,7 +95,7 @@ jobs:
       run:
         working-directory: verifier
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - uses: dtolnay/rust-toolchain@stable
@@ -119,7 +119,7 @@ jobs:
     if: ${{ needs.detect.outputs.verifier == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - uses: dtolnay/rust-toolchain@stable
@@ -151,7 +151,7 @@ jobs:
       run:
         working-directory: contracts
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
       - uses: foundry-rs/foundry-toolchain@v1
