@@ -56,6 +56,11 @@ symbols, so:
 - contracts: `cargo build --release --target wasm32-unknown-unknown`;
 - core tests: `cargo test -p pqcc-ml-dsa` (host, no contract linking).
 
+`cargo stylus check` and `cargo stylus deploy` additionally require a `Stylus.toml`
+manifest: one at the workspace root with a `[workspace]` table and one in each
+contract crate with `[workspace.networks]` and `[contract]`. Without it the CLI
+stops with `error: missing Stylus.toml` before it looks at the binary.
+
 The CI encodes exactly this split: host lints and tests for the core, wasm lints,
 build, size and module checks for the contracts.
 
