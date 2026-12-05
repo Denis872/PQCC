@@ -36,15 +36,28 @@ binary under the limit and keep the audit surface small.
 
 ## Status
 
-The shared core is implemented and green: `core/` exposes ML-DSA-44, 65 and 87
-behind one generic API, and the NIST ACVP known-answer tests pass for all three
-parameter sets, including negative cases. The three Stylus wrappers are next.
+The shared core and the three Stylus wrappers are implemented. Contracts build for
+`wasm32-unknown-unknown` and pass the compressed-size gate with measured numbers
+(18.7–19.8 KB, see [benchmarks](../docs/benchmarks.md)); the core passes the NIST
+ACVP vectors for all three parameter sets.
 
 | Component | Status |
 |---|---|
 | `core/` | implemented, ACVP vectors pass |
-| `stylus-44/`, `stylus-65/`, `stylus-87/` | not implemented |
+| `stylus-44/`, `stylus-65/`, `stylus-87/` | implemented, build for wasm32, 18.7–19.8 KB compressed |
 | `cli-bench/` | not implemented |
+
+### Built for wasm only
+
+A Stylus contract links against host functions that exist in the Arbitrum VM, not
+on a desktop. Building a contract crate for the host target fails with unresolved
+symbols, so:
+
+- contracts: `cargo build --release --target wasm32-unknown-unknown`;
+- core tests: `cargo test -p pqcc-ml-dsa` (host, no contract linking).
+
+The CI encodes exactly this split: host lints and tests for the core, wasm lints,
+build, size and module checks for the contracts.
 
 ## Core API
 
