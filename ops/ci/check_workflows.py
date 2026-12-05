@@ -25,13 +25,36 @@ def fail(errors, message):
     errors.append(message)
 
 
+def duplicate_keys(node, rel, errors):
+    """PyYAML keeps the last duplicate key silently; GitHub rejects the file."""
+    if isinstance(node, yaml.MappingNode):
+        seen = set()
+        for key_node, value_node in node.value:
+            key = key_node.value
+            if key in seen:
+                errors.append(
+                    "%s:%d: duplicate key %r in one mapping"
+                    % (rel, key_node.start_mark.line + 1, key)
+                )
+            seen.add(key)
+            duplicate_keys(value_node, rel, errors)
+    elif isinstance(node, yaml.SequenceNode):
+        for item in node.value:
+            duplicate_keys(item, rel, errors)
+
+
 def check_workflow(path, rel):
     errors = []
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
     try:
-        with open(path, encoding="utf-8") as handle:
-            document = yaml.safe_load(handle)
+        tree = yaml.compose(text)
+        document = yaml.safe_load(text)
     except Exception as exc:
         return ["%s: cannot parse: %s" % (rel, exc)]
+
+    if tree is not None:
+        duplicate_keys(tree, rel, errors)
 
     if not isinstance(document, dict):
         return ["%s: workflow is not a mapping" % rel]

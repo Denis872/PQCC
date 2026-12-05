@@ -19,7 +19,8 @@ jobs:
       contracts: ${{ steps.scan.outputs.contracts }}
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ github.ref_name }}
       - name: Scan repository layout
         id: scan
         run: |
@@ -33,6 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.ref_name }}
           fetch-depth: 0
 
       - uses: gitleaks/gitleaks-action@v2
@@ -46,7 +48,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ github.ref_name }}
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           manifest-path: verifier/Cargo.toml
@@ -58,7 +61,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
+        with:
+          ref: ${{ github.ref_name }}
       - uses: foundry-rs/foundry-toolchain@v1
 
       - name: Compile
