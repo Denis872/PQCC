@@ -16,6 +16,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 USES = re.compile(r"^(\./|docker://|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[A-Za-z0-9_.-]+$)")
 
+# job-level `if` runs before the steps exist and cannot read their outputs:
+# hashFiles, steps and env are only available inside a step.
+JOB_IF_FORBIDDEN = ("hashFiles(", "steps.", "env.")
+
 
 def fail(errors, message):
     errors.append(message)
@@ -52,6 +56,17 @@ def check_workflow(path, rel):
             continue
         if "runs-on" not in job and "uses" not in job:
             fail(errors, "%s has neither runs-on nor uses" % where)
+
+        condition = job.get("if")
+        if condition is not None:
+            rendered = str(condition)
+            for token in JOB_IF_FORBIDDEN:
+                if token in rendered:
+                    fail(
+                        errors,
+                        "%s: job-level if uses %r, which is not available outside a step"
+                        % (where, token.rstrip("(.")),
+                    )
         steps = job.get("steps") or []
         if not isinstance(steps, list):
             fail(errors, "%s steps is not a list" % where)

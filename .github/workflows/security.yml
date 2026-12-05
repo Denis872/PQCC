@@ -11,6 +11,22 @@ permissions:
   contents: read
 
 jobs:
+  detect:
+    name: detect components
+    runs-on: ubuntu-latest
+    outputs:
+      dependencies: ${{ steps.scan.outputs.dependencies }}
+      contracts: ${{ steps.scan.outputs.contracts }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan repository layout
+        id: scan
+        run: |
+          set -euo pipefail
+          echo "dependencies=$([ -f verifier/Cargo.toml ] && [ -f verifier/deny.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "contracts=$([ -f contracts/foundry.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   secrets:
     name: secret scan
     runs-on: ubuntu-latest
@@ -25,7 +41,8 @@ jobs:
 
   dependencies:
     name: dependency policy
-    if: ${{ hashFiles('verifier/Cargo.toml') != '' && hashFiles('verifier/deny.toml') != '' }}
+    needs: detect
+    if: ${{ needs.detect.outputs.dependencies == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +53,8 @@ jobs:
 
   contracts-static:
     name: contract static analysis
-    if: ${{ hashFiles('contracts/foundry.toml') != '' }}
+    needs: detect
+    if: ${{ needs.detect.outputs.contracts == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

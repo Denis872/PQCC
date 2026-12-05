@@ -13,6 +13,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect:
+    name: detect components
+    runs-on: ubuntu-latest
+    outputs:
+      verifier: ${{ steps.scan.outputs.verifier }}
+      contracts: ${{ steps.scan.outputs.contracts }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Scan repository layout
+        id: scan
+        run: |
+          set -euo pipefail
+          echo "verifier=$([ -f verifier/Cargo.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "contracts=$([ -f contracts/foundry.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   repo:
     name: repository hygiene
     runs-on: ubuntu-latest
@@ -69,8 +85,8 @@ jobs:
 
   rust:
     name: rust
-    needs: repo
-    if: ${{ hashFiles('verifier/Cargo.toml') != '' }}
+    needs: [detect, repo]
+    if: ${{ needs.detect.outputs.verifier == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -95,8 +111,8 @@ jobs:
 
   wasm-size:
     name: wasm size gate
-    needs: rust
-    if: ${{ hashFiles('verifier/Cargo.toml') != '' }}
+    needs: [detect, rust]
+    if: ${{ needs.detect.outputs.verifier == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -123,8 +139,8 @@ jobs:
 
   contracts:
     name: contracts
-    needs: repo
-    if: ${{ hashFiles('contracts/foundry.toml') != '' }}
+    needs: [detect, repo]
+    if: ${{ needs.detect.outputs.contracts == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
