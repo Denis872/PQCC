@@ -26,9 +26,11 @@ def collect(root, files):
     found = list(files)
     if root:
         for dirpath, _dirnames, filenames in os.walk(root):
-            # Cargo keeps a copy of each artifact under build/<crate>/<hash>/out;
-            # counting both would report every contract twice.
-            if "build" in dirpath.split(os.sep):
+            # Cargo keeps copies of each artifact: under build/<crate>/<hash>/out and,
+            # on toolchains that still emit it, under release/deps. Counting them all
+            # would report every contract three times.
+            parts = dirpath.split(os.sep)
+            if "build" in parts or "deps" in parts:
                 continue
             for name in filenames:
                 if name.endswith(".wasm") and not name.endswith(".opt.wasm"):

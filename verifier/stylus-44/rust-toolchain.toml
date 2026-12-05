@@ -1,6 +1,7 @@
 # cargo-stylus refuses a floating channel: `verify` replays the build, so the
-# toolchain must be a specific version. Change this only together with a full
-# redeploy, because the pinned compiler is part of what makes a build reproducible.
+# toolchain must be a specific version. 1.91.0 is the version the upstream
+# template pins, and the last one whose cargo still emits the artifact under
+# target/<triple>/release/deps/, which is where cargo-stylus looks for it.
 [toolchain]
-channel = "1.100.1"
+channel = "1.91.0"
 targets = ["wasm32-unknown-unknown"]
