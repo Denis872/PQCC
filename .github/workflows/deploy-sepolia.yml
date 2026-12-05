@@ -31,7 +31,7 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: wasm32-unknown-unknown
 

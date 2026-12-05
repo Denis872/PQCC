@@ -1,0 +1,6 @@
+# cargo-stylus refuses a floating channel: `verify` replays the build, so the
+# toolchain must be a specific version. Change this only together with a full
+# redeploy, because the pinned compiler is part of what makes a build reproducible.
+[toolchain]
+channel = "1.100.1"
+targets = ["wasm32-unknown-unknown"]
