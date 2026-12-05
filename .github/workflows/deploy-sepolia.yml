@@ -149,15 +149,23 @@ jobs:
               find "$target" -name '*.wasm' -print | head -20 || true
               exit 1
             fi
+
+            # cargo-stylus resolves the project before it looks at any flag: it
+            # builds the crate and then reads target/<triple>/release/deps/<name>.wasm.
+            # Our own build of the workspace leaves the artifact one level up, so the
+            # file is placed where the tool looks. The bytes are the ones measured by
+            # the size gate, not a second build.
+            mkdir -p "$(dirname "$wasm")/deps"
+            cp "$wasm" "$(dirname "$wasm")/deps/$(basename "$wasm")"
+
             echo "::group::ML-DSA-$n ($wasm)"
 
             (
               cd "stylus-$n"
               # `check` talks to a node to validate the init code and estimate gas:
               # without --endpoint it defaults to a local devnode on :8547.
-              cargo stylus check --wasm-file "$wasm" --endpoint "$RPC_URL" 2>&1 | tee "$RUNNER_TEMP/deploy/check-$n.log"
+              cargo stylus check --endpoint "$RPC_URL" 2>&1 | tee "$RUNNER_TEMP/deploy/check-$n.log"
               cargo stylus deploy \
-                --wasm-file "$wasm" \
                 --endpoint "$RPC_URL" \
                 --private-key "$DEPLOYER_KEY" \
                 --no-verify 2>&1 | tee "$RUNNER_TEMP/deploy/deploy-$n.log"
