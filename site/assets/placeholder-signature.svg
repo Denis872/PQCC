@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1000" viewBox="0 0 2400 1000" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="2400" y2="1000" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1d201b"/>
+      <stop offset=".5" stop-color="#41473b"/>
+      <stop offset="1" stop-color="#252922"/>
+    </linearGradient>
+    <radialGradient id="light" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1170 470) rotate(90) scale(660 540)">
+      <stop stop-color="#dfcfae" stop-opacity=".36"/>
+      <stop offset=".5" stop-color="#a09272" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#a09272" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="curve" x1="360" y1="640" x2="2040" y2="330" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8e7f64" stop-opacity=".15"/>
+      <stop offset=".35" stop-color="#e9d4ac" stop-opacity=".8"/>
+      <stop offset=".7" stop-color="#f8edd7"/>
+      <stop offset="1" stop-color="#8d816c" stop-opacity=".1"/>
+    </linearGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="34"/></filter>
+    <filter id="glow"><feGaussianBlur stdDeviation="5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".72" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".14"/></feComponentTransfer>
+    </filter>
+  </defs>
+
+  <rect width="2400" height="1000" fill="url(#bg)"/>
+  <ellipse cx="1200" cy="480" rx="900" ry="430" fill="url(#light)" filter="url(#blur)"/>
+  <path d="M0 784C430 730 690 810 1040 742C1390 674 1740 620 2400 706" stroke="#c8bda4" stroke-opacity=".08"/>
+  <path d="M0 858C430 804 690 884 1040 816C1390 748 1740 694 2400 780" stroke="#c8bda4" stroke-opacity=".06"/>
+
+  <g opacity=".28" stroke="#d2c6ac" stroke-width="1">
+    <path d="M190 220H2210M190 260H2210M190 300H2210M190 340H2210M190 380H2210M190 420H2210M190 460H2210M190 500H2210M190 540H2210M190 580H2210M190 620H2210M190 660H2210M190 700H2210M190 740H2210M190 780H2210M190 820H2210"/>
+    <path d="M370 140V860M470 140V860M570 140V860M670 140V860M770 140V860M870 140V860M970 140V860M1070 140V860M1170 140V860M1270 140V860M1370 140V860M1470 140V860M1570 140V860M1670 140V860M1770 140V860M1870 140V860M1970 140V860M2070 140V860"/>
+  </g>
+  <path d="M190 500H2210" stroke="#f1e4cc" stroke-opacity=".25"/>
+  <path d="M190 500H2210" stroke="#f1e4cc" stroke-opacity=".1" stroke-dasharray="2 10"/>
+
+  <path d="M304 606C454 596 517 542 610 548C703 554 713 648 810 654C915 661 1003 603 1058 492C1108 391 1153 304 1229 316C1320 330 1277 506 1345 562C1422 626 1522 572 1614 531C1718 485 1808 459 1911 488C1996 512 2051 566 2128 612" stroke="#0c0e0b" stroke-width="16" stroke-linecap="round" opacity=".3" filter="url(#blur)"/>
+  <path d="M304 606C454 596 517 542 610 548C703 554 713 648 810 654C915 661 1003 603 1058 492C1108 391 1153 304 1229 316C1320 330 1277 506 1345 562C1422 626 1522 572 1614 531C1718 485 1808 459 1911 488C1996 512 2051 566 2128 612" stroke="url(#curve)" stroke-width="3" stroke-linecap="round" filter="url(#glow)"/>
+  <path d="M304 606C454 596 517 542 610 548C703 554 713 648 810 654C915 661 1003 603 1058 492C1108 391 1153 304 1229 316C1320 330 1277 506 1345 562C1422 626 1522 572 1614 531C1718 485 1808 459 1911 488C1996 512 2051 566 2128 612" stroke="#fbf1df" stroke-width="1" stroke-linecap="round"/>
+
+  <g fill="#f1dfc0">
+    <circle cx="1058" cy="492" r="5"/>
+    <circle cx="1229" cy="316" r="4"/>
+    <circle cx="1911" cy="488" r="3"/>
+  </g>
+  <path d="M1058 492V438M1229 316V266M1911 488V442" stroke="#efdfc2" stroke-opacity=".4"/>
+  <g fill="none" stroke="#efdfc2" stroke-opacity=".7">
+    <circle cx="1058" cy="432" r="6"/><circle cx="1229" cy="260" r="6"/><circle cx="1911" cy="436" r="6"/>
+  </g>
+
+  <g stroke="#e4d9c2" stroke-opacity=".24">
+    <path d="M74 74h86M74 74v86"/><path d="M2326 74h-86M2326 74v86"/>
+    <path d="M74 926h86M74 926v-86"/><path d="M2326 926h-86M2326 926v-86"/>
+  </g>
+  <rect width="2400" height="1000" filter="url(#grain)" opacity=".6"/>
+</svg>

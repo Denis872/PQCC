@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="PQCC mark">
+  <defs>
+    <clipPath id="disc">
+      <circle cx="512" cy="512" r="486"/>
+    </clipPath>
+    <mask id="seam" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="white"/>
+      <path d="
+        M633 0
+        C660 135 582 210 456 258
+        C349 299 303 367 303 478
+        C303 597 358 672 468 713
+        C592 760 663 834 633 1024
+      " fill="none" stroke="black" stroke-width="22"/>
+    </mask>
+    <linearGradient id="light" x1="220" y1="80" x2="760" y2="940" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#dfc9a3"/>
+      <stop offset=".55" stop-color="#d9c29c"/>
+      <stop offset="1" stop-color="#c4a77e"/>
+    </linearGradient>
+    <linearGradient id="dark" x1="780" y1="120" x2="380" y2="980" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#3a4037"/>
+      <stop offset=".5" stop-color="#2c312a"/>
+      <stop offset="1" stop-color="#20241f"/>
+    </linearGradient>
+  </defs>
+
+  <g transform="rotate(90 512 512)" clip-path="url(#disc)" mask="url(#seam)">
+    <path d="
+      M0 0 H1024 V1024 H0 Z
+      M633 0
+      C660 135 582 210 456 258
+      C349 299 303 367 303 478
+      C303 597 358 672 468 713
+      C592 760 663 834 633 1024
+      Z
+    " fill="url(#light)" fill-rule="evenodd"/>
+    <path d="
+      M633 0
+      C660 135 582 210 456 258
+      C349 299 303 367 303 478
+      C303 597 358 672 468 713
+      C592 760 663 834 633 1024
+      L1024 1024
+      L1024 0 Z
+    " fill="url(#dark)"/>
+    <path d="
+      M633 0
+      C660 135 582 210 456 258
+      C349 299 303 367 303 478
+      C303 597 358 672 468 713
+      C592 760 663 834 633 1024
+    " fill="none" stroke="#f4ead8" stroke-opacity=".7" stroke-width="10"/>
+  </g>
+
+  <circle cx="512" cy="512" r="486" fill="none" stroke="#2c312a" stroke-opacity=".24" stroke-width="8"/>
+</svg>

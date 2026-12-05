@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1a1d18">
+  <title>PQCC — Post-quantum vault for digital assets</title>
+  <meta name="description" content="PQCC is a non-custodial post-quantum vault on Arbitrum One. ML-DSA signatures, Stylus verification, keys stay with the client.">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="PQCC — Post-quantum vault">
+  <meta property="og:description" content="A non-custodial vault for funds and DAOs on Arbitrum One. ML-DSA signatures. Keys stay with the client.">
+  <meta property="og:image" content="assets/pqcc-hero.webp">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/pqcc-hero.webp" as="image" type="image/webp">
+  <link rel="stylesheet" href="css/styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" data-header>
+    <div class="site-header__inner">
+      <a class="brand" href="#top" aria-label="PQCC — home">
+        <img class="brand__mark" src="assets/icon.svg" alt="" width="28" height="28">
+        <span class="brand__word">PQCC</span>
+      </a>
+
+      <nav class="desktop-nav" aria-label="Primary navigation">
+        <a href="#manifesto">Manifesto</a>
+        <a href="#product">Product</a>
+        <a href="#how">How it works</a>
+        <a href="#security">Security</a>
+        <a href="#team">Team</a>
+      </nav>
+
+      <a class="button button--small button--outline header-cta" href="#access">
+        <span>Early access</span>
+        <span class="button__arrow" aria-hidden="true">↗</span>
+      </a>
+
+      <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu" data-menu-toggle>
+        <span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="mobile-menu" id="mobile-menu" aria-hidden="true" data-mobile-menu>
+    <div class="mobile-menu__top">
+      <span class="micro-label">PQCC / MENU</span>
+      <button class="mobile-menu__close" type="button" aria-label="Close menu" data-menu-close>Close</button>
+    </div>
+    <nav class="mobile-menu__nav" aria-label="Mobile navigation">
+      <a href="#manifesto"><span>01</span>Manifesto</a>
+      <a href="#product"><span>02</span>Product</a>
+      <a href="#how"><span>03</span>How it works</a>
+      <a href="#security"><span>04</span>Security</a>
+      <a href="#team"><span>05</span>Team</a>
+      <a href="#access"><span>06</span>Early access</a>
+    </nav>
+    <div class="mobile-menu__bottom">
+      <p>A post-quantum vault<br>for long-horizon assets.</p>
+      <span class="micro-label">Arbitrum One · ML-DSA</span>
+    </div>
+  </div>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero" id="top" data-theme="dark">
+      <div class="hero__media" aria-hidden="true">
+        <img src="assets/pqcc-hero.webp" alt="" width="2741" height="1530" fetchpriority="high">
+      </div>
+      <div class="hero__scrim" aria-hidden="true"></div>
+      <div class="hero__grain" aria-hidden="true"></div>
+      <div class="hero__glow" aria-hidden="true" data-hero-glow></div>
+
+      <div class="hero__inner container">
+        <div class="hero__copy">
+          <p class="eyebrow hero__eyebrow" data-hero="1">
+            <span class="eyebrow__dot"></span>
+            PQCC / Post-quantum vault
+          </p>
+
+          <h1 class="hero__title">
+            <span class="line"><span>Assets that</span></span>
+            <span class="line"><span><em>outlive</em></span></span>
+            <span class="line"><span>algorithms.</span></span>
+          </h1>
+
+          <p class="hero__lead" data-hero="2">
+            A non-custodial, post-quantum vault for funds and DAOs on Arbitrum One.
+            Withdrawals are authorized by ML-DSA signatures — keys never leave your control.
+          </p>
+
+          <div class="hero__actions" data-hero="3">
+            <a class="button button--sand" href="#access">
+              <span>Request access</span>
+              <span class="button__arrow" aria-hidden="true">↗</span>
+            </a>
+            <a class="text-link" href="#security">
+              <span>See the architecture</span>
+              <span aria-hidden="true">↓</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero__side" data-hero="4">
+          <div class="hero__stamp">
+            <span class="hero__stamp-index">01</span>
+            <span class="hero__stamp-copy">Material study<br>PQCC orb, 2026</span>
+          </div>
+          <p class="hero__note">Form follows function.<br>Matter follows meaning.</p>
+        </div>
+      </div>
+
+      <div class="hero__footer container" data-hero="5">
+        <div class="hero__facts">
+          <div class="hero__fact"><span>Network</span><strong>Arbitrum One</strong></div>
+          <div class="hero__fact"><span>Signature</span><strong>ML-DSA-44</strong></div>
+          <div class="hero__fact"><span>Quorum</span><strong>2-of-3</strong></div>
+          <div class="hero__fact"><span>Custody</span><strong>0 keys</strong></div>
+        </div>
+        <a class="hero__scroll" href="#manifesto" aria-label="Scroll to the manifesto">
+          <span>Scroll to explore</span>
+          <span class="hero__scroll-line" aria-hidden="true"></span>
+        </a>
+      </div>
+    </section>
+
+    <!-- TICKER -->
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker__track">
+        <span>Post-quantum authorization</span><i></i>
+        <span>Non-custodial</span><i></i>
+        <span>Arbitrum One</span><i></i>
+        <span>ML-DSA · FIPS 204</span><i></i>
+        <span>Stylus / Rust</span><i></i>
+        <span>2-of-3</span><i></i>
+        <span>No token</span><i></i>
+        <span>No custody</span><i></i>
+        <span>Post-quantum authorization</span><i></i>
+        <span>Non-custodial</span><i></i>
+        <span>Arbitrum One</span><i></i>
+        <span>ML-DSA · FIPS 204</span><i></i>
+        <span>Stylus / Rust</span><i></i>
+        <span>2-of-3</span><i></i>
+        <span>No token</span><i></i>
+        <span>No custody</span><i></i>
+      </div>
+    </div>
+
+    <!-- MANIFESTO -->
+    <section class="section manifesto" id="manifesto">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <span class="section-index">01</span>
+          <span class="section-label">Manifesto</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">Quiet by design</span>
+        </div>
+
+        <div class="manifesto__intro">
+          <h2 class="display display--xl" data-reveal>
+            Not a wallet.<br>
+            <em>A vault.</em>
+          </h2>
+          <div class="manifesto__aside" data-reveal>
+            <p>
+              A wallet asks you to trust its interface, its team, its server.
+              A vault makes trust redundant: assets move only when the client's
+              quorum produces a valid post-quantum signature.
+            </p>
+            <a class="text-link text-link--dark" href="#product">
+              <span>See the product</span><span aria-hidden="true">↘</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="manifesto__body">
+          <figure class="art art--portrait manifesto__figure" data-reveal>
+              <span class="art__media">
+                <img src="assets/seam.webp" alt="Macro photograph of sandstone and dark metal divided by one smooth seam" width="1600" height="2000">
+              </span>
+            <figcaption class="art__caption">
+              <span>Image 02 — The seam</span>
+              <span>Photography / 4:5</span>
+            </figcaption>
+          </figure>
+
+          <div class="principles">
+            <article class="principle" data-reveal>
+              <span class="principle__num">01</span>
+              <div>
+                <h3>Keys stay with you</h3>
+                <p>Keys are generated and remain inside your perimeter. The team cannot initiate a withdrawal — not even in an emergency.</p>
+              </div>
+            </article>
+            <article class="principle" data-reveal>
+              <span class="principle__num">02</span>
+              <div>
+                <h3>Signature is the only path</h3>
+                <p>Not a password, not a phone call, not a policy exception. Movement starts with a valid ML-DSA signature.</p>
+              </div>
+            </article>
+            <article class="principle" data-reveal>
+              <span class="principle__num">03</span>
+              <div>
+                <h3>Boundaries without fog</h3>
+                <p>PQCC protects authorization, not settlement. We say it plainly: the quantum resilience of Ethereum and Arbitrum remains outside our perimeter.</p>
+              </div>
+            </article>
+
+            <div class="manifesto__stats" data-reveal>
+              <div class="stat">
+                <strong>0</strong>
+                <span>custodial keys</span>
+              </div>
+              <div class="stat">
+                <strong>1</strong>
+                <span>signature per withdrawal</span>
+              </div>
+              <div class="stat">
+                <strong>3</strong>
+                <span>keys in quorum</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRODUCT -->
+    <section class="section section--dark product" id="product">
+      <div class="container">
+        <div class="section-head section-head--dark" data-reveal>
+          <span class="section-index">02</span>
+          <span class="section-label">Product</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">Minimum attack surface</span>
+        </div>
+
+        <div class="product__grid">
+          <div class="product__visual" data-reveal>
+            <figure class="art art--square art--dark">
+                <span class="art__media">
+                  <img src="assets/placeholder-lattice.svg" alt="Abstract placeholder: a lattice of fine light lines on graphite" width="1600" height="1200">
+                </span>
+              <figcaption class="art__caption art__caption--dark">
+                <span>Image 03 — Lattice</span>
+                <span>Placeholder / 4:3</span>
+              </figcaption>
+            </figure>
+            <p class="product__visual-note">Verification layer.<br>Stylus / Rust / immutable.</p>
+          </div>
+
+          <div class="product__copy">
+            <h2 class="display display--lg" data-reveal>Four layers.<br>One <em>signature.</em></h2>
+            <p class="section-lead" data-reveal>
+              Each layer does one job and nothing more.
+              The smaller the surface, the calmer the horizon.
+            </p>
+
+            <div class="feature-list">
+              <article class="feature" data-reveal>
+                <button class="feature__top" type="button" aria-expanded="false">
+                  <span>01</span><h3>Non-custodial</h3><span class="feature__plus" aria-hidden="true"></span>
+                </button>
+                <div class="feature__body"><p>Keys are never held by PQCC. The team cannot sign a withdrawal, freeze assets at its own discretion, or restore access around policy.</p></div>
+              </article>
+              <article class="feature" data-reveal>
+                <button class="feature__top" type="button" aria-expanded="false">
+                  <span>02</span><h3>ML-DSA / FIPS 204</h3><span class="feature__plus" aria-hidden="true"></span>
+                </button>
+                <div class="feature__body"><p>A lattice signature instead of ECDSA. The verifier is isolated in an immutable Rust contract and checked in Stylus.</p></div>
+              </article>
+              <article class="feature" data-reveal>
+                <button class="feature__top" type="button" aria-expanded="false">
+                  <span>03</span><h3>Quorum</h3><span class="feature__plus" aria-hidden="true"></span>
+                </button>
+                <div class="feature__body"><p>2-of-3 by default, 3-of-5 for DAO treasuries. Every key is post-quantum; one compromised key cannot move funds.</p></div>
+              </article>
+              <article class="feature" data-reveal>
+                <button class="feature__top" type="button" aria-expanded="false">
+                  <span>04</span><h3>Policies and recovery</h3><span class="feature__plus" aria-hidden="true"></span>
+                </button>
+                <div class="feature__body"><p>Limits, guardians, and recovery paths are defined in advance. No single party can override them.</p></div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BREAK QUOTE -->
+    <section class="break-quote" aria-labelledby="break-title">
+      <figure class="break-quote__media">
+        <img src="assets/placeholder-signature.svg" alt="Abstract placeholder: a luminous signature line on a dark technical field" width="2400" height="1000" data-parallax>
+        <figcaption class="break-quote__caption">
+          <span>Image 04 — Signature field</span>
+          <span>Placeholder / 21:9</span>
+        </figcaption>
+      </figure>
+      <div class="break-quote__shade" aria-hidden="true"></div>
+      <div class="container break-quote__content">
+        <p class="eyebrow eyebrow--light"><span class="eyebrow__dot"></span>FIPS 204 / The only gesture</p>
+        <h2 class="display display--xl" id="break-title" data-reveal>
+          Movement begins<br>with a signature.<br><em>Not with trust.</em>
+        </h2>
+        <div class="break-quote__meta" data-reveal>
+          <span>ML-DSA-44</span>
+          <span>2,420 bytes</span>
+          <span>on-chain verify</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW -->
+    <section class="section how" id="how">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <span class="section-index">03</span>
+          <span class="section-label">Process</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">From key to movement</span>
+        </div>
+
+        <div class="how__top">
+          <h2 class="display display--lg" data-reveal>Three steps.<br>No <em>exceptions.</em></h2>
+          <p class="section-lead" data-reveal>The signature is assembled by the client, verified on-chain, and cannot be overridden by an administrator. It is not a setting — it is a property of the design.</p>
+        </div>
+
+        <div class="how__grid">
+          <div class="steps">
+            <article class="step" data-reveal>
+              <div class="step__head"><span class="step__num">01</span><span class="step__tag">Creation</span></div>
+              <h3>Create the vault</h3>
+              <p>Keys are generated in your infrastructure. PQCC receives only public parts, the vault address, and the quorum policy.</p>
+              <div class="step__meta"><span>client-side key ceremony</span><span>2-of-3</span></div>
+            </article>
+            <article class="step" data-reveal>
+              <div class="step__head"><span class="step__num">02</span><span class="step__tag">Signature</span></div>
+              <h3>Confirm the signature</h3>
+              <p>The interface assembles an ML-DSA signature; a hardware wallet confirms the gesture. The private key never leaves your perimeter.</p>
+              <div class="step__meta"><span>air-gapped confirmation</span><span>ML-DSA</span></div>
+            </article>
+            <article class="step" data-reveal>
+              <div class="step__head"><span class="step__num">03</span><span class="step__tag">Movement</span></div>
+              <h3>Assets move</h3>
+              <p>The Stylus verifier checks the signature on-chain. If the quorum is not met or the signature is invalid, the transaction cannot execute.</p>
+              <div class="step__meta"><span>verify(pk, msg, sig)</span><span>→ bool</span></div>
+            </article>
+          </div>
+
+          <div class="how__visual">
+            <figure class="art art--portrait how__device" data-reveal>
+                <span class="art__media">
+                  <img src="assets/signing-device.webp" alt="A matte graphite signing device with a circular screen resting on warm sandstone" width="1600" height="2134">
+                </span>
+              <figcaption class="art__caption">
+                <span>Image 08 — Signing surface</span>
+                <span>Photography / 3:4</span>
+              </figcaption>
+            </figure>
+            <div class="how__chip">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span>Air-gapped perimeter</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECURITY -->
+    <section class="section section--dark security" id="security">
+      <div class="container">
+        <div class="section-head section-head--dark" data-reveal>
+          <span class="section-index">04</span>
+          <span class="section-label">Architecture</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">A verifiable boundary</span>
+        </div>
+
+        <div class="security__intro">
+          <div>
+            <h2 class="display display--lg" data-reveal>Post-quantum<br>authorization.<br><em>Honest boundaries.</em></h2>
+            <p class="section-lead" data-reveal>
+              PQCC changes what authorizes a withdrawal. It does not make Ethereum
+              or Arbitrum post-quantum — and does not pretend that one team can.
+            </p>
+          </div>
+          <figure class="art art--landscape security__figure" data-reveal>
+              <span class="art__media">
+                <picture class="art__picture">
+                  <source media="(max-width: 760px)" srcset="assets/vault-chamber-mobile.webp">
+                  <img src="assets/vault-chamber.webp" alt="Architectural vault chamber of pale stone and dark steel with a shaft of daylight" width="2200" height="1320">
+                </picture>
+              </span>
+            <figcaption class="art__caption art__caption--dark">
+              <span>Image 05 — Vault chamber</span>
+              <span>Photography / 5:3</span>
+            </figcaption>
+          </figure>
+        </div>
+
+        <div class="architecture" data-reveal>
+          <div class="arch-layer">
+            <span class="arch-layer__label">Client</span>
+            <div class="arch-layer__body">
+              <h3>Keys and signatures</h3>
+              <p>Key ceremony · ML-DSA-44 · hardware confirmation</p>
+            </div>
+            <span class="arch-layer__state">off-chain</span>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">↓</div>
+          <div class="arch-layer">
+            <span class="arch-layer__label">Arbitrum</span>
+            <div class="arch-layer__body">
+              <h3>Vault + Verifier</h3>
+              <p>Solidity policies · immutable Stylus verifier</p>
+            </div>
+            <span class="arch-layer__state">on-chain</span>
+          </div>
+          <div class="arch-arrow" aria-hidden="true">↓</div>
+          <div class="arch-layer arch-layer--accent">
+            <span class="arch-layer__label">Primitive</span>
+            <div class="arch-layer__body">
+              <h3>ML-DSA / FIPS 204</h3>
+              <p>verify(pk, msg, sig) → bool</p>
+            </div>
+            <span class="arch-layer__state">quantum-resistant</span>
+          </div>
+        </div>
+
+        <div class="boundaries">
+          <div class="boundary" data-reveal>
+            <div class="boundary__head"><span class="boundary__icon">✓</span><h3>What it protects</h3></div>
+            <ul>
+              <li>Withdrawal authorization: ML-DSA instead of ECDSA.</li>
+              <li>Compromised EOAs: the fee-paying address cannot move funds.</li>
+              <li>Harvest-now-forge-later at the vault level.</li>
+              <li>Phishing: signatures are produced only in the vault interface with hardware confirmation.</li>
+            </ul>
+          </div>
+          <div class="boundary boundary--muted" data-reveal>
+            <div class="boundary__head"><span class="boundary__icon">—</span><h3>What it does not protect</h3></div>
+            <ul>
+              <li>Quantum attack on Ethereum and Arbitrum: bridge, sequencer, L1.</li>
+              <li>A bug in the vault contract.</li>
+              <li>Censorship by the Arbitrum sequencer.</li>
+              <li>Loss of a client key; guardians can partially mitigate.</li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="security__note" data-reveal>
+          <span class="micro-label">Important</span>
+          PQCC provides post-quantum authorization, not post-quantum settlement.
+          Full settlement arrives only with our own L1 — if the evidence ever justifies building it.
+        </p>
+
+        <div class="metrics" data-reveal>
+          <div class="metric"><span>Gate 0</span><strong>≤ 500k</strong><small>gas per verify (44, 65) · 87 ≤ 650k</small></div>
+          <div class="metric"><span>Gate 0</span><strong>≤ 24 KB</strong><small>compressed WASM</small></div>
+          <div class="metric"><span>Gate 0</span><strong>2</strong><small>independent audits</small></div>
+          <div class="metric"><span>Gate 0</span><strong>0</strong><small>critical findings</small></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUDIENCE -->
+    <section class="section audience" id="audience">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <span class="section-index">05</span>
+          <span class="section-label">Audience</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">A long horizon</span>
+        </div>
+
+        <div class="audience__intro">
+          <h2 class="display display--lg" data-reveal>For those who think<br>in <em>decades.</em></h2>
+          <p class="section-lead" data-reveal>Not for speculation and not for yield. For assets that must stay put while markets, teams, and algorithms change.</p>
+        </div>
+
+        <div class="audience__grid">
+          <article class="audience-card" data-reveal>
+            <div class="audience-card__index">01 / Funds</div>
+            <h3>Funds</h3>
+            <p>Long-horizon assets, multiple signers, recovery without a single point of failure. Keys stay inside the investment perimeter.</p>
+            <ul>
+              <li>2-of-3 by default</li>
+              <li>ML-DSA-65 above $1M</li>
+              <li>ML-DSA-87 above $10M</li>
+              <li>Limits and guardian policies</li>
+            </ul>
+            <span class="audience-card__arrow" aria-hidden="true">↗</span>
+          </article>
+          <article class="audience-card audience-card--dark" data-reveal>
+            <div class="audience-card__index">02 / DAO</div>
+            <h3>DAO treasuries</h3>
+            <p>Public rules, a quorum of signers, and no custodial counterparty. Decisions cannot be pushed through administrative access.</p>
+            <ul>
+              <li>3-of-5 for treasuries</li>
+              <li>Transparent quorum policy</li>
+              <li>ERC-1271 in v1</li>
+            </ul>
+            <span class="audience-card__arrow" aria-hidden="true">↗</span>
+          </article>
+        </div>
+
+        <blockquote class="audience__quote" data-reveal>
+          <p>“A good vault does not ask for belief. It makes distrust irrelevant.”</p>
+          <footer><span>PQCC principle</span><span>2026</span></footer>
+        </blockquote>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section faq" id="faq">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <span class="section-index">06</span>
+          <span class="section-label">Questions</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">No promises</span>
+        </div>
+
+        <div class="faq__grid">
+          <div class="faq__heading">
+            <h2 class="display display--lg" data-reveal>The short<br>version.</h2>
+            <p class="section-lead" data-reveal>If your question is missing, write to us. We answer directly, without marketing fog.</p>
+          </div>
+
+          <div class="faq__list" data-reveal>
+            <div class="faq-item">
+              <button class="faq-item__trigger" type="button" aria-expanded="false">
+                <span>Is this a token?</span><span class="faq-item__icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-item__panel"><div><p>No. PQCC has no token, presale, or airdrop. The product is monetized through a storage fee; that is a deliberate position, not a temporary one.</p></div></div>
+            </div>
+            <div class="faq-item">
+              <button class="faq-item__trigger" type="button" aria-expanded="false">
+                <span>Who holds the keys?</span><span class="faq-item__icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-item__panel"><div><p>You do. Keys are generated and remain inside your perimeter. PQCC never receives private parts and cannot initiate a withdrawal even if the team is compromised.</p></div></div>
+            </div>
+            <div class="faq-item">
+              <button class="faq-item__trigger" type="button" aria-expanded="false">
+                <span>What happens when quantum computers arrive?</span><span class="faq-item__icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-item__panel"><div><p>Withdrawal authorization remains post-quantum: an ML-DSA signature cannot be recovered from a public key by known attacks. Settlement on Ethereum and Arbitrum remains outside the protection perimeter.</p></div></div>
+            </div>
+            <div class="faq-item">
+              <button class="faq-item__trigger" type="button" aria-expanded="false">
+                <span>Why Arbitrum instead of our own chain?</span><span class="faq-item__icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-item__panel"><div><p>12 weeks and $330–410k versus 18 months and $4.8M to the first user. A dedicated L1 is an option after demand is proven, not a way to prove it.</p></div></div>
+            </div>
+            <div class="faq-item">
+              <button class="faq-item__trigger" type="button" aria-expanded="false">
+                <span>When is the public launch?</span><span class="faq-item__icon" aria-hidden="true">+</span>
+              </button>
+              <div class="faq-item__panel"><div><p>Phase 0 starts in December 2026: verifier spike, external audits, and design partners. There is no public launch date — the security gates must close first.</p></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TEAM -->
+    <section class="section team" id="team">
+      <div class="container">
+        <div class="section-head" data-reveal>
+          <span class="section-index">07</span>
+          <span class="section-label">Team</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">Public identity, no admin keys</span>
+        </div>
+
+        <div class="team__grid">
+          <article class="audience-card" data-reveal>
+            <div class="audience-card__index">01 / Founder</div>
+            <h3>Denis Magnitov</h3>
+            <p>MSc in Computer Science. Protocol design, cryptography, and the security review that precedes external audits.</p>
+            <ul>
+              <li>Public identity</li>
+              <li>No admin access</li>
+              <li>EN / RU</li>
+            </ul>
+          </article>
+
+          <aside class="team__note" data-reveal>
+            <span class="micro-label">Why this matters</span>
+            <p>One named person instead of an anonymous team. And the team cannot move assets or upgrade a vault — that is enforced by the contract, not by a statement.</p>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACCESS -->
+    <section class="access" id="access">
+      <div class="access__media" aria-hidden="true">
+        <img src="assets/placeholder-network.svg" alt="" width="1400" height="1400">
+      </div>
+      <div class="access__shade" aria-hidden="true"></div>
+      <div class="container access__inner">
+        <div class="access__copy">
+          <p class="eyebrow eyebrow--light"><span class="eyebrow__dot"></span>Design partners / 2026</p>
+          <h2 class="display display--xl access__title" data-reveal>The next step<br><em>is a conversation.</em></h2>
+          <p class="access__lead" data-reveal>
+            We are looking for three funds or DAO treasuries ready to run a pilot
+            and test post-quantum authorization in a real workflow.
+          </p>
+        </div>
+
+        <div class="access__panel" data-reveal>
+          <div class="access__panel-top">
+            <span class="micro-label">Pilot application</span>
+            <span class="micro-label">01 / 03 spots</span>
+          </div>
+          <form class="access-form" data-access-form novalidate>
+            <label for="email">Work email</label>
+            <div class="access-form__row">
+              <input id="email" name="email" type="email" placeholder="name@fund.com" autocomplete="email" required>
+              <button class="button button--sand" type="submit"><span>Send</span><span class="button__arrow" aria-hidden="true">↗</span></button>
+            </div>
+            <p class="access-form__note">We reply within two business days. No newsletters, no yield promises.</p>
+            <p class="access-form__success" role="status" aria-live="polite" data-form-success></p>
+          </form>
+          <div class="access__panel-footer">
+            <span>Non-custodial</span><span>Arbitrum One</span><span>ML-DSA</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="site-footer__top">
+        <a class="brand brand--footer" href="#top" aria-label="PQCC — home">
+          <img class="brand__mark" src="assets/icon.svg" alt="" width="28" height="28">
+          <span class="brand__word">PQCC</span>
+        </a>
+        <p class="site-footer__line">Post-quantum vault<br>for long-horizon capital.</p>
+        <div class="site-footer__cta">
+          <a class="text-link" href="#access"><span>Become a design partner</span><span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+
+      <div class="site-footer__nav">
+        <div>
+          <span class="micro-label">Navigation</span>
+          <a href="#manifesto">Manifesto</a>
+          <a href="#product">Product</a>
+          <a href="#how">How it works</a>
+          <a href="#security">Security</a>
+          <a href="#team">Team</a>
+        </div>
+        <div>
+          <span class="micro-label">Materials</span>
+          <a href="https://arbitrum.io" target="_blank" rel="noreferrer noopener">Arbitrum One ↗</a>
+          <a href="https://csrc.nist.gov/pubs/fips/204/final" target="_blank" rel="noreferrer noopener">FIPS 204 ↗</a>
+          <a href="#faq">Questions</a>
+        </div>
+        <div>
+          <span class="micro-label">Contact</span>
+          <a href="mailto:hello@pqcc.xyz">hello@pqcc.xyz</a>
+          <span class="site-footer__muted">We answer directly.</span>
+        </div>
+      </div>
+
+      <div class="site-footer__legal">
+        <p>PQCC is a non-custodial vault. This is not investment advice, a custody service, or an offer of yield. Post-quantum protection covers withdrawal authorization only and does not extend to settlement, the bridge, the sequencer, or Ethereum L1.</p>
+        <div class="site-footer__meta"><span>© 2026 PQCC</span><span>No token. No yield. No custody.</span></div>
+      </div>
+    </div>
+  </footer>
+
+  <script src="js/main.js" defer></script>
+</body>
+</html>

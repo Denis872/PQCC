@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1400" viewBox="0 0 1400 1400" fill="none">
+  <defs>
+    <radialGradient id="bg" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(620 500) rotate(90) scale(900 900)">
+      <stop stop-color="#c9bfa8"/>
+      <stop offset=".55" stop-color="#98947d"/>
+      <stop offset="1" stop-color="#5f6453"/>
+    </radialGradient>
+    <linearGradient id="thread" x1="0" y1="0" x2="1400" y2="1400" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f2e5cd" stop-opacity=".1"/>
+      <stop offset=".35" stop-color="#e8d1ab" stop-opacity=".65"/>
+      <stop offset=".7" stop-color="#8c7a5e" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#f2e5cd" stop-opacity=".08"/>
+    </linearGradient>
+    <radialGradient id="node" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(700 700) rotate(90) scale(550 550)">
+      <stop stop-color="#f7ecd8" stop-opacity=".9"/>
+      <stop offset=".12" stop-color="#c5ad87" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#c5ad87" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="blur"><feGaussianBlur stdDeviation="24"/></filter>
+    <filter id="glow"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".78" numOctaves="4" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".15"/></feComponentTransfer>
+    </filter>
+  </defs>
+
+  <rect width="1400" height="1400" fill="url(#bg)"/>
+  <ellipse cx="700" cy="650" rx="640" ry="620" fill="url(#node)" opacity=".55" filter="url(#blur)"/>
+  <g opacity=".28" stroke="#3e4237">
+    <circle cx="700" cy="700" r="620"/><circle cx="700" cy="700" r="540"/><circle cx="700" cy="700" r="460"/><circle cx="700" cy="700" r="380"/>
+    <path d="M700 80V1320M80 700H1320"/>
+  </g>
+
+  <g stroke="url(#thread)" stroke-width="1.5">
+    <path d="M120 310C330 340 420 512 600 560C790 610 840 760 1000 840C1120 900 1240 890 1340 820"/>
+    <path d="M90 500C300 480 450 620 620 700C780 776 900 700 1040 760C1160 812 1260 960 1330 1040"/>
+    <path d="M210 150C390 300 360 470 530 570C700 670 780 880 760 1030C744 1160 820 1260 930 1320"/>
+    <path d="M400 90C480 280 640 400 690 610C740 820 900 910 1060 970C1190 1020 1280 1120 1320 1240"/>
+    <path d="M120 750C260 690 380 760 520 860C680 974 850 1010 1000 1090C1120 1154 1200 1260 1230 1330"/>
+    <path d="M250 1200C380 1050 500 1040 650 940C800 840 920 740 1100 690C1200 662 1280 620 1320 560"/>
+  </g>
+  <g stroke="#f0dfc0" stroke-opacity=".12" stroke-width="6" filter="url(#blur)">
+    <path d="M120 310C330 340 420 512 600 560C790 610 840 760 1000 840"/>
+    <path d="M400 90C480 280 640 400 690 610C740 820 900 910 1060 970"/>
+    <path d="M250 1200C380 1050 500 1040 650 940C800 840 920 740 1100 690"/>
+  </g>
+
+  <g fill="#f4e6ce" filter="url(#glow)">
+    <circle cx="600" cy="560" r="5"/><circle cx="1000" cy="840" r="4"/><circle cx="620" cy="700" r="5"/>
+    <circle cx="1040" cy="760" r="3.5"/><circle cx="530" cy="570" r="4"/><circle cx="760" cy="1030" r="5"/>
+    <circle cx="690" cy="610" r="4"/><circle cx="1060" cy="970" r="3.5"/><circle cx="520" cy="860" r="4"/>
+    <circle cx="1000" cy="1090" r="4"/><circle cx="650" cy="940" r="5"/><circle cx="1100" cy="690" r="4"/>
+    <circle cx="700" cy="700" r="9"/>
+  </g>
+  <circle cx="700" cy="700" r="28" fill="none" stroke="#f1e1c6" stroke-opacity=".45"/>
+  <circle cx="700" cy="700" r="72" fill="none" stroke="#f1e1c6" stroke-opacity=".18"/>
+  <circle cx="700" cy="700" r="126" fill="none" stroke="#f1e1c6" stroke-opacity=".1"/>
+
+  <g stroke="#ece2cd" stroke-opacity=".24">
+    <path d="M74 74h64M74 74v64"/><path d="M1326 74h-64M1326 74v64"/>
+    <path d="M74 1326h64M74 1326v-64"/><path d="M1326 1326h-64M1326 1326v-64"/>
+  </g>
+  <rect width="1400" height="1400" filter="url(#grain)" opacity=".58"/>
+</svg>
