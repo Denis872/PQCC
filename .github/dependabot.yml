@@ -1,0 +1,21 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  # Activates when the verifier workspace lands.
+  - package-ecosystem: cargo
+    directory: "/verifier"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+
+  # Activates when the wallet package lands.
+  - package-ecosystem: npm
+    directory: "/wallet"
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5

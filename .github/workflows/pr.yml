@@ -1,0 +1,144 @@
+name: pr
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  repo:
+    name: repository hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conflict markers
+        run: |
+          set -euo pipefail
+          if git grep -nE '^(<{7}|={7}|>{7})( |$)' -- . ':!*.png' ':!*.webp'; then
+            echo "conflict markers found in tracked files"
+            exit 1
+          fi
+          echo "no conflict markers"
+
+      - name: Trailing whitespace in code files
+        run: |
+          set -euo pipefail
+          if git grep -nE '[[:blank:]]+$' -- '*.rs' '*.sol' '*.py' '*.yml' '*.yaml' '*.toml' '*.json' '*.sh' '*.ps1'; then
+            echo "trailing whitespace found"
+            exit 1
+          fi
+          echo "no trailing whitespace"
+
+      - name: Files above 20 MB
+        run: |
+          set -euo pipefail
+          big=$(find . -path ./.git -prune -o -type f -size +20M -print)
+          if [ -n "$big" ]; then
+            echo "$big"
+            echo "files above 20 MB are not allowed; use Git LFS for larger assets"
+            exit 1
+          fi
+          echo "no oversized files"
+
+  docs:
+    name: documentation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install checker dependencies
+        run: pip install --disable-pip-version-check pyyaml
+
+      - name: Relative links and markdown tables
+        run: python ops/ci/check_docs.py
+
+      - name: Workflow definitions
+        run: python ops/ci/check_workflows.py
+
+  rust:
+    name: rust
+    needs: repo
+    if: ${{ hashFiles('verifier/Cargo.toml') != '' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: verifier
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Formatting
+        run: cargo fmt --all --check
+
+      - name: Lints
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        run: cargo test --all
+
+  wasm-size:
+    name: wasm size gate
+    needs: rust
+    if: ${{ hashFiles('verifier/Cargo.toml') != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install brotli
+        run: pip install --disable-pip-version-check brotli
+
+      - name: Build every Stylus crate
+        run: cargo build --release --workspace --target wasm32-unknown-unknown
+        working-directory: verifier
+
+      - name: Compressed size must stay under 22 KB per build
+        run: python verifier/size_gate.py --limit 22528 --root verifier/target/wasm32-unknown-unknown/release
+
+  contracts:
+    name: contracts
+    needs: repo
+    if: ${{ hashFiles('contracts/foundry.toml') != '' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: contracts
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Formatting
+        run: forge fmt --check
+
+      - name: Build and contract sizes
+        run: forge build --sizes
+
+      - name: Tests
+        run: forge test -vvv

@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Validate GitHub workflow files without network access.
+
+Checks that every YAML file under .github/workflows parses, declares a name, a
+trigger and jobs, and that each job has a runner and well-formed step references.
+"""
+
+import glob
+import os
+import re
+import sys
+
+import yaml
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
+USES = re.compile(r"^(\./|docker://|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*@[A-Za-z0-9_.-]+$)")
+
+
+def fail(errors, message):
+    errors.append(message)
+
+
+def check_workflow(path, rel):
+    errors = []
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = yaml.safe_load(handle)
+    except Exception as exc:
+        return ["%s: cannot parse: %s" % (rel, exc)]
+
+    if not isinstance(document, dict):
+        return ["%s: workflow is not a mapping" % rel]
+
+    # PyYAML implements YAML 1.1, where the bare key `on` is parsed as boolean
+    # True. GitHub reads it as the string "on", so accept both spellings.
+    for key in ("name", "jobs"):
+        if key not in document:
+            fail(errors, "%s: missing key %r" % (rel, key))
+    if "on" not in document and True not in document:
+        fail(errors, "%s: missing key 'on'" % rel)
+
+    jobs = document.get("jobs") or {}
+    if not isinstance(jobs, dict) or not jobs:
+        fail(errors, "%s: no jobs" % rel)
+        return errors
+
+    for name, job in jobs.items():
+        where = "%s: job %r" % (rel, name)
+        if not isinstance(job, dict):
+            fail(errors, "%s is not a mapping" % where)
+            continue
+        if "runs-on" not in job and "uses" not in job:
+            fail(errors, "%s has neither runs-on nor uses" % where)
+        steps = job.get("steps") or []
+        if not isinstance(steps, list):
+            fail(errors, "%s steps is not a list" % where)
+            continue
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                fail(errors, "%s step %d is not a mapping" % (where, index))
+                continue
+            uses = step.get("uses")
+            if uses and not USES.match(str(uses)):
+                fail(errors, "%s step %d uses malformed reference %r" % (where, index, uses))
+            if uses and "run" in step:
+                fail(errors, "%s step %d has both uses and run" % (where, index))
+            if not uses and "run" not in step:
+                fail(errors, "%s step %d has neither uses nor run" % (where, index))
+    return errors
+
+
+def main():
+    errors = []
+    paths = sorted(glob.glob(os.path.join(WORKFLOWS, "*.yml")) + glob.glob(os.path.join(WORKFLOWS, "*.yaml")))
+    if not paths:
+        errors.append(".github/workflows: no workflow files found")
+
+    for path in paths:
+        rel = os.path.relpath(path, ROOT)
+        errors.extend(check_workflow(path, rel))
+
+    dependabot = os.path.join(ROOT, ".github", "dependabot.yml")
+    if os.path.exists(dependabot):
+        try:
+            with open(dependabot, encoding="utf-8") as handle:
+                config = yaml.safe_load(handle)
+            if config.get("version") != 2:
+                fail(errors, ".github/dependabot.yml: version must be 2")
+            for entry in config.get("updates") or []:
+                if "package-ecosystem" not in entry or "directory" not in entry:
+                    fail(errors, ".github/dependabot.yml: entry without package-ecosystem or directory")
+        except Exception as exc:
+            fail(errors, ".github/dependabot.yml: cannot parse: %s" % exc)
+
+    if errors:
+        for error in errors:
+            print(error)
+        print("\n%d problem(s) in workflow files" % len(errors))
+        return 1
+
+    print("workflows: %d file(s) ok" % len(paths))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
