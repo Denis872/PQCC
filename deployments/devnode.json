@@ -1,0 +1,24 @@
+{
+  "verifiers": {
+    "mldsa44": {
+      "address": "0xda52b25ddb0e3b9cc393b0690ac62245ac772527",
+      "verify_gas": 373571,
+      "first_call_gas": 373571
+    },
+    "mldsa65": {
+      "address": "0x1294b86822ff4976bfe136cb06cf43ec7fcf2574",
+      "verify_gas": 559011,
+      "first_call_gas": 559011
+    },
+    "mldsa87": {
+      "address": "0xe1080224b632a93951a7cfa33eeea9fd81558b5e",
+      "verify_gas": 856210,
+      "first_call_gas": 856210
+    }
+  },
+  "network": "devnode",
+  "chain_id": 412346,
+  "commit": "d50b266b1d653302513b1a5a7f689b4cd8af4e13d90331b8bc15b6bae57ab4ad",
+  "run_id": "47565128706",
+  "recorded_at": "2026-12-05T20:29:13Z"
+}
