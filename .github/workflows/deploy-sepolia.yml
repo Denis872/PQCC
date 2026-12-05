@@ -116,7 +116,9 @@ jobs:
 
             (
               cd "stylus-$n"
-              cargo stylus check --wasm-file "$wasm" 2>&1 | tee "$RUNNER_TEMP/deploy/check-$n.log"
+              # `check` talks to a node to validate the init code and estimate gas:
+              # without --endpoint it defaults to a local devnode on :8547.
+              cargo stylus check --wasm-file "$wasm" --endpoint "$RPC_URL" 2>&1 | tee "$RUNNER_TEMP/deploy/check-$n.log"
               cargo stylus deploy \
                 --wasm-file "$wasm" \
                 --endpoint "$RPC_URL" \
