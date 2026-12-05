@@ -150,22 +150,21 @@ jobs:
               exit 1
             fi
 
-            # cargo-stylus resolves the project before it looks at any flag: it
-            # builds the crate and then reads target/<triple>/release/deps/<name>.wasm.
-            # Our own build of the workspace leaves the artifact one level up, so the
-            # file is placed where the tool looks. The bytes are the ones measured by
-            # the size gate, not a second build.
-            mkdir -p "$(dirname "$wasm")/deps"
-            cp "$wasm" "$(dirname "$wasm")/deps/$(basename "$wasm")"
-
             echo "::group::ML-DSA-$n ($wasm)"
 
             (
               cd "stylus-$n"
+              # Without --contract the CLI treats every workspace member as a
+              # contract, tries to build pqcc-ml-dsa as one, finds no wasm for it
+              # and fails with "build did not generate wasm file".
+              #
               # `check` talks to a node to validate the init code and estimate gas:
               # without --endpoint it defaults to a local devnode on :8547.
-              cargo stylus check --endpoint "$RPC_URL" 2>&1 | tee "$RUNNER_TEMP/deploy/check-$n.log"
+              cargo stylus check \
+                --contract "pqcc-verifier-$n" \
+                --endpoint "$RPC_URL" 2>&1 | tee "$RUNNER_TEMP/deploy/check-$n.log"
               cargo stylus deploy \
+                --contract "pqcc-verifier-$n" \
                 --endpoint "$RPC_URL" \
                 --private-key "$DEPLOYER_KEY" \
                 --no-verify 2>&1 | tee "$RUNNER_TEMP/deploy/deploy-$n.log"
