@@ -139,34 +139,49 @@ jobs:
           done
 
       - name: Write the deployment record
+        env:
+          PARAMS: ${{ inputs.params }}
         run: |
           set -euo pipefail
           mkdir -p deployments
-          jq -n \
-            --arg network "arbitrum-sepolia" \
-            --argjson chain_id 421614 \
+          record=deployments/sepolia.json
+
+          # A run may cover a subset of the parameter sets, so the record is merged
+          # rather than replaced: an earlier deployment must survive a partial rerun.
+          if [ -f "$record" ]; then
+            cp "$record" "$RUNNER_TEMP/deploy/record.json"
+          else
+            echo '{"verifiers":{}}' > "$RUNNER_TEMP/deploy/record.json"
+          fi
+
+          for n in $(echo "$PARAMS" | tr ',' ' '); do
+            name="ADDRESS_$n"
+            address="${!name}"
+            gas_name="GAS_$n"
+            gas="${!gas_name:-}"
+
+            jq --arg key "mldsa$n" --arg address "$address" --arg gas "$gas" \
+              '.verifiers[$key] = {
+                 address: $address,
+                 verify_gas: ($gas | if . == "" then null else tonumber end)
+               }' \
+              "$RUNNER_TEMP/deploy/record.json" > "$RUNNER_TEMP/deploy/record.next"
+            mv "$RUNNER_TEMP/deploy/record.next" "$RUNNER_TEMP/deploy/record.json"
+          done
+
+          jq \
             --arg commit "$GITHUB_SHA" \
             --arg run "$GITHUB_RUN_ID" \
             --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            --arg a44 "${ADDRESS_44:-}" \
-            --arg a65 "${ADDRESS_65:-}" \
-            --arg a87 "${ADDRESS_87:-}" \
-            --arg g44 "${GAS_44:-}" \
-            --arg g65 "${GAS_65:-}" \
-            --arg g87 "${GAS_87:-}" \
-            '{
-              network: $network,
-              chain_id: $chain_id,
-              commit: $commit,
-              run_id: $run,
-              recorded_at: $at,
-              verifiers: {
-                "mldsa44": {address: $a44, verify_gas: ($g44 | if . == "" then null else tonumber end)},
-                "mldsa65": {address: $a65, verify_gas: ($g65 | if . == "" then null else tonumber end)},
-                "mldsa87": {address: $a87, verify_gas: ($g87 | if . == "" then null else tonumber end)}
-              }
-            }' > deployments/sepolia.json
-          cat deployments/sepolia.json
+            '. + {
+               network: "arbitrum-sepolia",
+               chain_id: 421614,
+               commit: $commit,
+               run_id: $run,
+               recorded_at: $at
+             }' \
+            "$RUNNER_TEMP/deploy/record.json" > "$record"
+          cat "$record"
 
       - name: Commit the deployment record
         run: |
