@@ -1,0 +1,15 @@
+{
+  "//": "Findings that the gate accepts, each with the reason. Anything High or Medium that is not listed here fails the build. Reviewed on 2026-12-06.",
+  "excluded": [
+    {
+      "check": "reentrancy-eth",
+      "file": "src/PqVault.sol",
+      "reason": "Reported on the reentrancy guard itself: _locked is set before the external call and cleared after it. Funds are already debited and the request is marked executed before the transfer (checks-effects-interactions), so a nested call finds _locked == true and reverts."
+    },
+    {
+      "check": "write-after-write",
+      "file": "src/PqVault.sol",
+      "reason": "The same guard variable written twice in one function, by construction: true before the external call, false after it."
+    }
+  ]
+}

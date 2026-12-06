@@ -1,5 +1,4 @@
 {
-  "filter_paths": "lib|test|contracts/lib",
-  "exclude_dependencies": true,
-  "solc_remaps": []
+  "filter_paths": "lib|test",
+  "exclude_dependencies": true
 }

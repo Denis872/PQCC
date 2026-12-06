@@ -47,3 +47,6 @@ desktop.ini
 # Logs and scratch
 *.log
 .tmp/
+
+# Slither output, produced by CI
+contracts/slither-report.json

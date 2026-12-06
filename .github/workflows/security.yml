@@ -57,9 +57,7 @@ jobs:
   contracts-static:
     name: contract static analysis
     needs: detect
-    # Nightly only until the Slither/Foundry integration is configured. It must
-    # become a required check before the first audit; see docs/dev-plan.md week 7.
-    if: ${{ needs.detect.outputs.contracts == 'true' && github.event_name == 'schedule' }}
+    if: ${{ needs.detect.outputs.contracts == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -72,8 +70,29 @@ jobs:
         run: forge build
         working-directory: contracts
 
-      - uses: crytic/slither-action@v0.4.0
+      - name: Install slither
+        run: pip install --disable-pip-version-check "slither-analyzer==0.11.6"
+
+      - name: Run slither
+        working-directory: contracts
+        run: |
+          set -euo pipefail
+          # Slither exits non-zero as soon as it has any finding, informational
+          # included. The verdict is decided by the severity gate below, which fails
+          # only on High and Medium findings that lack a documented reason.
+          slither . --config-file slither.config.json --json slither-report.json || true
+          test -f slither-report.json
+
+      - name: Gate on severity
+        run: |
+          set -euo pipefail
+          python ops/ci/check_slither.py \
+            --report contracts/slither-report.json \
+            --exclusions contracts/slither-exclusions.json
+
+      - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          target: contracts/
-          fail-on: high
-          slither-config: contracts/slither.config.json
+          name: slither-report
+          path: contracts/slither-report.json
+          if-no-files-found: warn
