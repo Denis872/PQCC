@@ -182,7 +182,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
-          submodules: recursive
       - uses: foundry-rs/foundry-toolchain@v1
 
       - name: Formatting

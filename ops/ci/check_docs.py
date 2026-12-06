@@ -15,7 +15,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-SKIP_DIRS = {".git", "node_modules", "target", "out", "cache", "dist", "__pycache__", ".venv"}
+# "lib" holds vendored third-party code (forge-std); its own docs are not ours to lint.
+SKIP_DIRS = {".git", "node_modules", "target", "out", "cache", "dist", "__pycache__", ".venv", "lib"}
 
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 FENCE = re.compile(r"^\s*(```|~~~)")
