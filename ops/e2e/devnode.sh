@@ -98,6 +98,20 @@ deploy_tx=$(jq -r '.transactionHash' <<<"$receipt")
 echo "vault: $VAULT"
 printf 'deploy\t%s\t%s\n' "$deploy_tx" "" >> "$stages"
 
+echo "== stage 1b: prepare the node and cache the verifier"
+# The node starts with a non-zero L1 data price and without a cache manager. These are
+# the same calls the deploy workflow makes before measuring, and they are what turns the
+# first-call cost (loading the wasm) into the actual verification cost.
+cast send 0x00000000000000000000000000000000000000FF "becomeChainOwner()" \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null
+cast send 0x0000000000000000000000000000000000000070 "setL1PricePerUnit(uint256)" 0 \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null
+cast send 0x0000000000000000000000000000000000000070 "addWasmCacheManager(address)" \
+  0x2F8Bd4EaB69764c105aDd7dE7CB0402557a44E6f \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null
+cargo stylus cache bid "$VERIFIER" 0 --endpoint "$RPC_URL" --private-key "$PRIVATE_KEY" \
+  | tee "$REPORT_DIR/cache-bid.log" | tail -3
+
 echo "== stage 2: deposit 5 ETH"
 stage deposit "$(send_json "$VAULT" "deposit()" --value 5ether)"
 
@@ -127,6 +141,19 @@ if cast send "$VAULT" "executeWithdrawal(uint256,bytes[],bytes[])" "$LARGE_ID" \
   echo "the timelock did not hold"; exit 1
 fi
 echo "timelock held as expected"
+
+if cast rpc evm_increaseTime "$TIMELOCK_SECONDS" --rpc-url "$RPC_URL" > /dev/null 2>&1 \
+  && cast rpc evm_mine --rpc-url "$RPC_URL" > /dev/null 2>&1; then
+  echo "== stage 4b: 48 hours later the same withdrawal executes"
+  stage execute-large "$(send_json "$VAULT" "executeWithdrawal(uint256,bytes[],bytes[])" "$LARGE_ID" \
+    "[$(field "$l1" public_key),$(field "$l2" public_key)]" \
+    "[$(field "$l1" signature),$(field "$l2" signature)]")"
+else
+  # Nitro devnodes do not all expose time travel. The post-timelock path is then covered
+  # only by the Foundry test, and saying so is better than pretending it ran.
+  echo "SKIP execute-large: the node does not expose evm_increaseTime"
+  printf 'execute-large\t%s\t%s\n' "skipped: no time travel" "" >> "$stages"
+fi
 
 echo "== stage 5: cancel a fresh request with two guardians"
 stage request-cancelled "$(send_json "$VAULT" "requestWithdrawal(address,address,uint256,uint64)" \
