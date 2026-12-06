@@ -81,8 +81,10 @@ jobs:
             tail -6 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
-          # The CLI prints "deployed code at address: 0x…" and then "ML-DSA-44 deployed at 0x…".
-          verifier=$(grep -oE '(deployed code at address|deployed at):? 0x[0-9a-fA-F]{40}|deployed at 0x[0-9a-fA-F]{40}' deploy-verifier.log | tail -1 | grep -oE '0x[0-9a-fA-F]{40}')
+          # The CLI prints "deployed code at address: 0x…" and then "… deployed at 0x…".
+          # The guard on the substitution matters: under `set -e` a failing grep would
+          # abort the step before the diagnostics below could run.
+          verifier=$(sed -nE 's/.*deployed (code at address:?|at) (0x[0-9a-fA-F]{40}).*/\2/p' deploy-verifier.log | tail -1 || true)
           if [ -z "$verifier" ]; then
             tail -6 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
             echo "::error::could not read the verifier address"
