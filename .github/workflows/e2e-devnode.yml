@@ -73,13 +73,21 @@ jobs:
         working-directory: verifier/stylus-44
         run: |
           set -euo pipefail
-          cargo stylus deploy \
+          if ! cargo stylus deploy \
             --contract pqcc-verifier-44 \
             --endpoint "$RPC_URL" \
             --private-key "$DEPLOYER_KEY" \
-            --no-verify 2>&1 | tee deploy-verifier.log
-          verifier=$(grep -oE 'deployed at address: (0x[0-9a-fA-F]{40})' deploy-verifier.log | tail -1 | awk '{print $NF}')
-          [ -n "$verifier" ] || { echo "::error::could not read the verifier address"; exit 1; }
+            --no-verify 2>&1 | tee deploy-verifier.log; then
+            tail -6 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          # The CLI prints "deployed code at address: 0x…" and then "ML-DSA-44 deployed at 0x…".
+          verifier=$(grep -oE '(deployed code at address|deployed at):? 0x[0-9a-fA-F]{40}|deployed at 0x[0-9a-fA-F]{40}' deploy-verifier.log | tail -1 | grep -oE '0x[0-9a-fA-F]{40}')
+          if [ -z "$verifier" ]; then
+            tail -6 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
+            echo "::error::could not read the verifier address"
+            exit 1
+          fi
           echo "VERIFIER=$verifier" >> "$GITHUB_ENV"
 
       - uses: foundry-rs/foundry-toolchain@v1
