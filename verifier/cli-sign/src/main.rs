@@ -14,8 +14,8 @@
 use std::process::ExitCode;
 
 use pqcc_ml_dsa::{
-    public_key_from_seed, public_key_len, sign_deterministic, signature_len, MlDsa44, MlDsa65, MlDsa87,
-    MlDsaParams, CONTEXT_VAULT,
+    public_key_from_seed, public_key_len, sign_deterministic, signature_len, MlDsa44, MlDsa65,
+    MlDsa87, MlDsaParams, CONTEXT_VAULT,
 };
 use sha3::{Digest, Keccak256};
 

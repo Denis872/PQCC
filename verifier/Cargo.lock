@@ -618,6 +618,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pqcc-sign"
+version = "0.1.0"
+dependencies = [
+ "pqcc-ml-dsa",
+ "sha3 0.10.9",
+]
+
+[[package]]
 name = "pqcc-verifier-44"
 version = "0.1.0"
 dependencies = [
