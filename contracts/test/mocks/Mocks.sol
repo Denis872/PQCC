@@ -2,12 +2,19 @@
 pragma solidity 0.8.28;
 
 /// @notice Test double for the Stylus verifier.
-/// @dev Accepts a signature of exactly one byte 0x01. Unit tests cannot produce real
-///      ML-DSA signatures; the real verifier is covered by the ACVP vectors and by the
-///      devnode deployment, not here.
+/// @dev Accepts a 32-byte signature that equals the digest being checked. Unit tests
+///      cannot produce real ML-DSA signatures, but this rule still makes the vault's
+///      digest binding testable: a signature for another vault, request or domain does
+///      not verify. The real verifier is covered by the ACVP vectors and the devnode
+///      deployment.
 contract MockVerifier {
-    function verify(bytes calldata, bytes calldata signature, bytes32) external pure returns (bool) {
-        return signature.length == 1 && signature[0] == 0x01;
+    function verify(bytes calldata, bytes calldata signature, bytes32 digest) external pure returns (bool) {
+        if (signature.length != 32) return false;
+        bytes32 value;
+        assembly {
+            value := calldataload(signature.offset)
+        }
+        return value == digest;
     }
 }
 

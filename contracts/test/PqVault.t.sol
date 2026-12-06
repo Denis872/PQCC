@@ -59,7 +59,7 @@ contract PqVaultTest is Test {
         assertEq(vault.balanceOf(address(token)), 5_000e6);
 
         uint256 id = vault.requestWithdrawal(address(token), RECIPIENT, 500e6, DEADLINE);
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         vault.executeWithdrawal(id, pks, sigs);
 
         assertEq(token.balanceOf(RECIPIENT), 500e6);
@@ -94,7 +94,7 @@ contract PqVaultTest is Test {
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.4 ether, DEADLINE);
         uint256 before = RECIPIENT.balance;
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         vault.executeWithdrawal(id, pks, sigs);
 
         assertEq(RECIPIENT.balance - before, 0.4 ether);
@@ -109,7 +109,7 @@ contract PqVaultTest is Test {
         bytes[] memory pks = new bytes[](1);
         bytes[] memory sigs = new bytes[](1);
         pks[0] = pkA;
-        sigs[0] = hex"01";
+        sigs[0] = abi.encodePacked(vault.digestFor(id));
 
         vm.expectRevert(PqVault.QuorumNotMet.selector);
         vault.executeWithdrawal(id, pks, sigs);
@@ -119,7 +119,7 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkA);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkA, vault.digestFor(id));
         vm.expectRevert(PqVault.DuplicateKey.selector);
         vault.executeWithdrawal(id, pks, sigs);
     }
@@ -128,7 +128,7 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkX);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkX, vault.digestFor(id));
         vm.expectRevert(PqVault.NotSigner.selector);
         vault.executeWithdrawal(id, pks, sigs);
     }
@@ -137,8 +137,8 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB);
-        sigs[1] = hex"00";
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
+        sigs[1] = abi.encodePacked(bytes32(uint256(0xdead)));
 
         vm.expectRevert(PqVault.BadSignature.selector);
         vault.executeWithdrawal(id, pks, sigs);
@@ -148,7 +148,7 @@ contract PqVaultTest is Test {
         vault.deposit{value: 5 ether}();
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, ETH_LARGE + 1, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
 
         vm.expectRevert(PqVault.NotYetExecutable.selector);
         vault.executeWithdrawal(id, pks, sigs);
@@ -162,7 +162,7 @@ contract PqVaultTest is Test {
         vault.deposit{value: 5 ether}();
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, ETH_LARGE, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         vault.executeWithdrawal(id, pks, sigs);
         assertEq(vault.getRequest(id).executed, true);
     }
@@ -171,10 +171,10 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkG1, pkG2);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkG1, pkG2, vault.cancelDigest(id));
         vault.cancelWithdrawal(id, pks, sigs);
 
-        (bytes[] memory ownerPks, bytes[] memory ownerSigs) = _pair(pkA, pkB);
+        (bytes[] memory ownerPks, bytes[] memory ownerSigs) = _pair(pkA, pkB, vault.digestFor(id));
         vm.expectRevert(PqVault.AlreadyClosed.selector);
         vault.executeWithdrawal(id, ownerPks, ownerSigs);
     }
@@ -183,7 +183,7 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         vm.expectRevert(PqVault.NotSigner.selector);
         vault.cancelWithdrawal(id, pks, sigs);
     }
@@ -192,7 +192,7 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         vault.executeWithdrawal(id, pks, sigs);
 
         vm.expectRevert(PqVault.AlreadyClosed.selector);
@@ -302,7 +302,7 @@ contract PqVaultTest is Test {
         list[1] = TOKEN_LARGE;
     }
 
-    function _pair(bytes memory first, bytes memory second)
+    function _pair(bytes memory first, bytes memory second, bytes32 digest)
         internal
         pure
         returns (bytes[] memory pks, bytes[] memory sigs)
@@ -311,7 +311,7 @@ contract PqVaultTest is Test {
         sigs = new bytes[](2);
         pks[0] = first;
         pks[1] = second;
-        sigs[0] = hex"01";
-        sigs[1] = hex"01";
+        sigs[0] = abi.encodePacked(digest);
+        sigs[1] = abi.encodePacked(digest);
     }
 }

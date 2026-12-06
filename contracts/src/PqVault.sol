@@ -193,8 +193,7 @@ contract PqVault {
         Request storage request = _requests[id];
         if (request.executed || request.cancelled) revert AlreadyClosed();
 
-        bytes32 digest = keccak256(abi.encode(DOMAIN_CANCEL, block.chainid, address(this), id));
-        _checkQuorum(_guardians, guardianThreshold, publicKeys, signatures, digest);
+        _checkQuorum(_guardians, guardianThreshold, publicKeys, signatures, cancelDigest(id));
 
         request.cancelled = true;
         emit WithdrawalCancelled(id);
@@ -215,6 +214,11 @@ contract PqVault {
                 request.deadline
             )
         );
+    }
+
+    /// @notice Digest the guardians authorize to cancel a request.
+    function cancelDigest(uint256 id) public view returns (bytes32) {
+        return keccak256(abi.encode(DOMAIN_CANCEL, block.chainid, address(this), id));
     }
 
     /// @notice Full request data.

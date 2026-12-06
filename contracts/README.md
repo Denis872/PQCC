@@ -33,6 +33,23 @@ Vendoring removes the pointer from the equation and makes the dependency a plain
 blob tree that cannot drift. To update it, copy a new release into `lib/forge-std`,
 keep `src/` and the licences, and state the version and commit here.
 
+## End-to-end scenario
+
+`test/Scenario.t.sol` walks the path a client takes, in order, on the real contracts:
+fund the vault with ETH and USDC, pay a vendor below the threshold, queue a large
+withdrawal and watch the timelock hold it, cancel it with guardian keys, re-issue and
+execute after 48 hours, fail a cross-vault replay, and fail a reentrancy attempt from
+the beneficiary. It ends with the invariant that what the vault owes equals what it
+holds.
+
+The mock verifier accepts a 32-byte signature equal to the digest it is checked
+against, not an arbitrary marker byte. That is what makes the replay steps meaningful:
+a signature produced for one vault, request or domain does not verify against another.
+
+`cancelDigest(id)` is public for the same reason on the client side: a signer app needs
+the exact bytes to sign for a cancellation, and reimplementing the domain off-chain is
+how signatures drift out of sync with the contract.
+
 ## Scope of this version
 
 Implemented: deposits (native and allowlisted ERC-20, fee-on-transfer rejected),
