@@ -15,7 +15,7 @@ on:
       - ".github/workflows/e2e-devnode.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   NITRO_IMAGE: offchainlabs/nitro-node:v3.11.1-8512b8c
@@ -72,25 +72,29 @@ jobs:
       - name: Deploy the real verifier
         working-directory: verifier/stylus-44
         run: |
-          set -euo pipefail
-          if ! cargo stylus deploy \
+          # No `set -e` here: the command must never abort the step before its output
+          # is published as an annotation, because annotations are the only failure
+          # channel that can be read without a token.
+          set -uo pipefail
+          cargo stylus deploy \
             --contract pqcc-verifier-44 \
             --endpoint "$RPC_URL" \
             --private-key "$DEPLOYER_KEY" \
-            --no-verify 2>&1 | tee deploy-verifier.log; then
-            tail -6 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
+            --no-verify > deploy-verifier.log 2>&1
+          status=$?
+          tail -12 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
+          if [ $status -ne 0 ]; then
+            echo "::error::cargo stylus deploy exited with $status"
             exit 1
           fi
-          # The CLI prints "deployed code at address: 0x…" and then "… deployed at 0x…".
-          # The guard on the substitution matters: under `set -e` a failing grep would
-          # abort the step before the diagnostics below could run.
+
           verifier=$(sed -nE 's/.*deployed (code at address:?|at) (0x[0-9a-fA-F]{40}).*/\2/p' deploy-verifier.log | tail -1 || true)
           if [ -z "$verifier" ]; then
-            tail -6 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
             echo "::error::could not read the verifier address"
             exit 1
           fi
           echo "VERIFIER=$verifier" >> "$GITHUB_ENV"
+          echo "deployed verifier: $verifier"
 
       - uses: foundry-rs/foundry-toolchain@v1
 
@@ -111,6 +115,19 @@ jobs:
             tail -6 scenario.log | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
+
+      - name: Record the report in the repository
+        run: |
+          set -euo pipefail
+          mkdir -p deployments
+          cp e2e/e2e-report.json deployments/e2e-devnode.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deployments/e2e-devnode.json
+          # Nothing to record when the file did not change: a re-run of an identical
+          # scenario must not fail on an empty commit.
+          git diff --cached --quiet || git commit -m "chore(e2e): record the devnode scenario run"
+          git push || true
 
       - name: Upload the report
         if: always()
