@@ -82,8 +82,9 @@ jobs:
             --private-key "$DEPLOYER_KEY" \
             --no-verify > deploy-verifier.log 2>&1
           status=$?
-          tail -12 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
+          cat deploy-verifier.log
           if [ $status -ne 0 ]; then
+            tail -6 deploy-verifier.log | while IFS= read -r line; do echo "::error::$line"; done
             echo "::error::cargo stylus deploy exited with $status"
             exit 1
           fi

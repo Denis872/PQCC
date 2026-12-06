@@ -72,7 +72,8 @@ export GUARDIAN_3=$(field "$G3" pk_hash)
 deploy_log="$REPORT_DIR/deploy.log"
 (
   cd "$contracts"
-  forge script script/DeployVault.s.sol --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --broadcast -q
+  forge script script/DeployVault.s.sol --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" \
+    --broadcast --gas-limit 8000000 -q
 ) > "$deploy_log" 2>&1 || { cat "$deploy_log"; exit 1; }
 
 VAULT=$(grep -oE 'vault 0x[0-9a-fA-F]{40}' "$deploy_log" | tail -1 | awk '{print $2}')
