@@ -61,25 +61,20 @@ G3=$(sign "$(seed_for 6)" "0x$(printf '00%.0s' {1..32})")
 echo "signer 1 pk_hash: $(field "$S1" pk_hash)"
 
 echo "== stage 1: deploy the vault"
-export VERIFIER LARGE_THRESHOLD
-export SIGNER_1=$(field "$S1" pk_hash)
-export SIGNER_2=$(field "$S2" pk_hash)
-export SIGNER_3=$(field "$S3" pk_hash)
-export GUARDIAN_1=$(field "$G1" pk_hash)
-export GUARDIAN_2=$(field "$G2" pk_hash)
-export GUARDIAN_3=$(field "$G3" pk_hash)
-
-deploy_log="$REPORT_DIR/deploy.log"
-(
-  cd "$contracts"
-  forge script script/DeployVault.s.sol --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" \
-    --broadcast --gas-limit 8000000 -q
-) > "$deploy_log" 2>&1 || { cat "$deploy_log"; exit 1; }
-
-VAULT=$(grep -oE 'vault 0x[0-9a-fA-F]{40}' "$deploy_log" | tail -1 | awk '{print $2}')
-[ -n "${VAULT:-}" ] || { echo "could not read the vault address"; cat "$deploy_log"; exit 1; }
+# cast send --create honours --gas-limit, which forge script --broadcast ignored on this
+# devnode: the node rejected the transaction four times with "intrinsic gas too low".
+bytecode=$(cd "$contracts" && forge inspect src/PqVault.sol:PqVault bytecode)
+encoded=$(cast abi-encode "constructor(bytes32[],uint8,bytes32[],uint8,address[],uint256[])" \
+  "[$SIGNER_1,$SIGNER_2,$SIGNER_3]" 2 \
+  "[$GUARDIAN_1,$GUARDIAN_2,$GUARDIAN_3]" 2 \
+  "[$ZERO_ASSET]" "[$LARGE_THRESHOLD]")
+receipt=$(cast send --create "${bytecode}${encoded#0x}" --gas-limit 8000000 \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --json)
+VAULT=$(jq -r '.contractAddress' <<<"$receipt")
+deploy_tx=$(jq -r '.transactionHash' <<<"$receipt")
+[ -n "${VAULT:-}" ] && [ "$VAULT" != "null" ] || { echo "could not read the vault address"; exit 1; }
 echo "vault: $VAULT"
-printf 'deploy\t%s\t\t%s\n' "$VAULT" "$VERIFIER" >> "$stages"
+printf 'deploy\t%s\t%s\n' "$deploy_tx" "" >> "$stages"
 
 echo "== stage 2: deposit 5 ETH"
 stage deposit "$(send_json "$VAULT" "deposit()" --value 5ether)"
