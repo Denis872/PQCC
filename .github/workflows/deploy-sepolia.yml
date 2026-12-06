@@ -18,6 +18,10 @@ on:
         description: "Parameter sets to process, comma separated: 44,65,87"
         type: string
         default: "44,65,87"
+      samples:
+        description: "verify calls per contract, for the gas distribution"
+        type: string
+        default: "30"
 
 permissions:
   contents: write
@@ -208,6 +212,7 @@ jobs:
         if: ${{ inputs.measure_gas }}
         env:
           PARAMS: ${{ inputs.params }}
+          SAMPLES: ${{ inputs.samples }}
         run: |
           set -euo pipefail
           cd verifier
@@ -227,26 +232,31 @@ jobs:
             signature=$(jq -r .signature <<<"$fixture")
             digest=$(jq -r .digest <<<"$fixture")
 
-            send() {
-              cast send "$address" 'verify(bytes,bytes,bytes32)' \
+            samples_file="$RUNNER_TEMP/deploy/gas-$n.txt"
+            : > "$samples_file"
+
+            for _ in $(seq 1 "$SAMPLES"); do
+              receipt=$(cast send "$address" 'verify(bytes,bytes,bytes32)' \
                 "$public_key" "$signature" "$digest" \
-                --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY" --json
-            }
+                --rpc-url "$RPC_URL" --private-key "$DEPLOYER_KEY" --json)
+              gas_hex=$(jq -r .gasUsed <<<"$receipt")
+              # cast prints gasUsed as a hex string; bash arithmetic reads it directly.
+              echo $((gas_hex)) >> "$samples_file"
+            done
 
-            cold=$(jq -r .gasUsed <<<"$(send)")
-            warm=$(jq -r .gasUsed <<<"$(send)")
-            # cast prints gasUsed as a hex string; bash arithmetic reads it directly.
-            cold_dec=$((cold))
-            warm_dec=$((warm))
+            read -r median p95 <<<"$(python3 -c 'import statistics,sys; v=sorted(int(x) for x in open(sys.argv[1]).read().split()); print(int(statistics.median(v)), v[min(len(v)-1, int(round(0.95*(len(v)-1))))])' "$samples_file")"
+            first=$(head -1 "$samples_file")
 
-            echo "ML-DSA-$n verify gas: first call $cold_dec, second call $warm_dec"
-            echo "GAS_${n}_COLD=$cold_dec" >> "$GITHUB_ENV"
-            echo "GAS_$n=$warm_dec" >> "$GITHUB_ENV"
+            echo "ML-DSA-$n verify gas over $SAMPLES calls: first $first, median $median, p95 $p95"
+            echo "GAS_${n}_COLD=$first" >> "$GITHUB_ENV"
+            echo "GAS_$n=$median" >> "$GITHUB_ENV"
+            echo "GAS_${n}_P95=$p95" >> "$GITHUB_ENV"
           done
 
       - name: Write the deployment record
         env:
           PARAMS: ${{ inputs.params }}
+          SAMPLES: ${{ inputs.samples }}
         run: |
           set -euo pipefail
           mkdir -p deployments
@@ -267,12 +277,17 @@ jobs:
             gas="${!gas_name:-}"
             cold_name="GAS_${n}_COLD"
             cold="${!cold_name:-}"
+            p95_name="GAS_${n}_P95"
+            p95="${!p95_name:-}"
 
-            jq --arg key "mldsa$n" --arg address "$address" --arg gas "$gas" --arg cold "$cold" \
+            jq --arg key "mldsa$n" --arg address "$address" --arg gas "$gas" \
+               --arg cold "$cold" --arg p95 "$p95" --argjson samples "${SAMPLES:-0}" \
               '.verifiers[$key] = {
                  address: $address,
                  verify_gas: ($gas | if . == "" then null else tonumber end),
-                 first_call_gas: ($cold | if . == "" then null else tonumber end)
+                 verify_gas_p95: ($p95 | if . == "" then null else tonumber end),
+                 first_call_gas: ($cold | if . == "" then null else tonumber end),
+                 samples: $samples
                }' \
               "$RUNNER_TEMP/deploy/record.json" > "$RUNNER_TEMP/deploy/record.next"
             mv "$RUNNER_TEMP/deploy/record.next" "$RUNNER_TEMP/deploy/record.json"
