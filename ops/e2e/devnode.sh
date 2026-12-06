@@ -199,14 +199,16 @@ veto_digest=$(cast call "$VAULT" "recoveryVetoDigest(uint256)(bytes32)" "$recove
 v1=$(sign "$(seed_for 1)" "$veto_digest")
 stage recovery-veto "$(send_json "$VAULT" "vetoRecovery(uint256,bytes,bytes)" "$recovery_id" \
   "$(field "$v1" public_key)" "$(field "$v1" signature)")"
-recovery_state=$(cast call "$VAULT" "getRecovery(uint256)" "$recovery_id" --rpc-url "$RPC_URL")
+recovery_state=$(cast call "$VAULT" "getRecovery(uint256)((bytes32,uint8,uint64,bool,bool))" \
+  "$recovery_id" --rpc-url "$RPC_URL")
 case "$recovery_state" in *true*) ;; *) echo "the recovery was not vetoed"; exit 1;; esac
 
 echo "== stage 6: invariants"
 balance=$(cast call "$VAULT" "balanceOf(address)(uint256)" "$ZERO_ASSET" --rpc-url "$RPC_URL" | awk '{print $1}')
 held=$(cast balance "$VAULT" --rpc-url "$RPC_URL")
 vendor_balance=$(cast balance "$VENDOR" --rpc-url "$RPC_URL")
-large_state=$(cast call "$VAULT" "getRequest(uint256)" "$LARGE_ID" --rpc-url "$RPC_URL")
+large_state=$(cast call "$VAULT" "getRequest(uint256)((address,address,uint256,uint256,uint64,uint64,bool,bool))" \
+  "$LARGE_ID" --rpc-url "$RPC_URL")
 
 echo "vault owes $balance, holds $held"
 echo "vendor received $vendor_balance"
