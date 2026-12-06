@@ -2,6 +2,7 @@
 pragma solidity 0.8.28;
 
 import {IPqVerifier} from "./interfaces/IPqVerifier.sol";
+import {PqPolicy} from "./PqPolicy.sol";
 
 /// @title PqVault
 /// @notice Non-custodial vault on Arbitrum. Assets move only on a quorum of ML-DSA
@@ -12,9 +13,14 @@ contract PqVault {
     /// @notice Timelock applied to withdrawals above the per-asset threshold.
     uint256 public constant TIMELOCK = 48 hours;
 
-    /// @notice Domain tags for the two message kinds this contract signs over.
+    /// @notice Delay between a guardian recovery and the signer-set change.
+    uint256 public constant RECOVERY_TIMELOCK = 7 days;
+
+    /// @notice Domain tags for the messages this contract signs over.
     bytes32 public constant DOMAIN_WITHDRAW = keccak256("PQCC/v1/vault");
     bytes32 public constant DOMAIN_CANCEL = keccak256("PQCC/v1/cancel");
+    bytes32 public constant DOMAIN_RECOVERY = keccak256("PQCC/v1/recovery");
+    bytes32 public constant DOMAIN_RECOVERY_VETO = keccak256("PQCC/v1/recovery-veto");
 
     /// @notice Native asset marker.
     address public constant ETH = address(0);
@@ -30,9 +36,34 @@ contract PqVault {
         bool cancelled;
     }
 
+    struct Recovery {
+        bytes32 newSignersHash;
+        uint8 newThreshold;
+        uint64 executeAfter;
+        bool executed;
+        bool cancelled;
+    }
+
+    /// @notice Immutable configuration given at deployment.
+    /// @dev Grouped in a struct so the factory does not run out of stack while building
+    ///      the CREATE2 creation code. Arrays are per asset and must have the same length.
+    struct Config {
+        bytes32[] signers;
+        uint8 threshold;
+        bytes32[] guardians;
+        uint8 guardianThreshold;
+        address[] assets;
+        uint256[] largeThresholds;
+        uint256[] txLimits;
+        uint256[] dailyLimits;
+        uint256[] monthlyLimits;
+    }
+
     address public immutable verifier;
-    uint8 public immutable threshold;
+    uint8 public threshold;
     uint8 public immutable guardianThreshold;
+    /// @notice Spend-limit policy deployed by this vault, fixed at the vault's birth.
+    PqPolicy public immutable policy;
 
     mapping(address asset => bool) public isAsset;
     mapping(address asset => uint256) public balanceOf;
@@ -43,6 +74,9 @@ contract PqVault {
 
     uint256 public requestCount;
     mapping(uint256 id => Request) private _requests;
+
+    uint256 public recoveryCount;
+    mapping(uint256 id => Recovery) private _recoveries;
 
     bool private _locked;
 
@@ -58,6 +92,11 @@ contract PqVault {
     );
     event WithdrawalExecuted(uint256 indexed id);
     event WithdrawalCancelled(uint256 indexed id);
+    event RecoveryInitiated(
+        uint256 indexed id, bytes32 indexed newSignersHash, uint8 newThreshold, uint64 executeAfter
+    );
+    event RecoveryVetoed(uint256 indexed id, bytes32 indexed pkHash);
+    event RecoveryExecuted(uint256 indexed id, bytes32 indexed newSignersHash, uint8 newThreshold);
 
     error NotAsset();
     error ZeroAmount();
@@ -73,43 +112,41 @@ contract PqVault {
     error TransferFailed();
     error Reentrant();
     error InvalidConfig();
+    error InvalidSignerSet();
+    error RecoveryClosed();
+    error RecoveryNotYetExecutable();
+    error RecoveryHashMismatch();
 
     /// @param verifier_ Stylus verifier for the chosen ML-DSA parameter set.
-    /// @param signers_ keccak256 hashes of the ML-DSA public keys that may authorize.
-    /// @param threshold_ how many distinct signers are required.
-    /// @param guardians_ hashes of guardian keys, which may cancel but never move funds.
-    /// @param guardianThreshold_ how many guardians are required to cancel.
-    /// @param assets_ allowlisted assets; address(0) is the native asset.
-    /// @param largeThresholds_ per-asset amount above which the timelock applies.
-    constructor(
-        address verifier_,
-        bytes32[] memory signers_,
-        uint8 threshold_,
-        bytes32[] memory guardians_,
-        uint8 guardianThreshold_,
-        address[] memory assets_,
-        uint256[] memory largeThresholds_
-    ) {
+    /// @param config_ signer, guardian and per-asset configuration.
+    constructor(address verifier_, Config memory config_) {
         if (verifier_ == address(0)) revert InvalidConfig();
-        if (signers_.length == 0 || threshold_ == 0 || threshold_ > signers_.length) revert InvalidConfig();
-        if (guardians_.length == 0 || guardianThreshold_ == 0 || guardianThreshold_ > guardians_.length) {
+        _validateConfigSet(config_.signers, config_.threshold);
+        _validateConfigSet(config_.guardians, config_.guardianThreshold);
+
+        uint256 assetCount = config_.assets.length;
+        if (
+            assetCount == 0 || assetCount != config_.largeThresholds.length || assetCount != config_.txLimits.length
+                || assetCount != config_.dailyLimits.length || assetCount != config_.monthlyLimits.length
+        ) {
             revert InvalidConfig();
         }
-        if (assets_.length != largeThresholds_.length) revert InvalidConfig();
 
         verifier = verifier_;
-        threshold = threshold_;
-        guardianThreshold = guardianThreshold_;
+        threshold = config_.threshold;
+        guardianThreshold = config_.guardianThreshold;
+        policy =
+            new PqPolicy(address(this), config_.assets, config_.txLimits, config_.dailyLimits, config_.monthlyLimits);
 
-        for (uint256 i; i < signers_.length; ++i) {
-            _signers.push(signers_[i]);
+        for (uint256 i; i < config_.signers.length; ++i) {
+            _signers.push(config_.signers[i]);
         }
-        for (uint256 i; i < guardians_.length; ++i) {
-            _guardians.push(guardians_[i]);
+        for (uint256 i; i < config_.guardians.length; ++i) {
+            _guardians.push(config_.guardians[i]);
         }
-        for (uint256 i; i < assets_.length; ++i) {
-            isAsset[assets_[i]] = true;
-            largeThreshold[assets_[i]] = largeThresholds_[i];
+        for (uint256 i; i < assetCount; ++i) {
+            isAsset[config_.assets[i]] = true;
+            largeThreshold[config_.assets[i]] = config_.largeThresholds[i];
         }
     }
 
@@ -136,6 +173,8 @@ contract PqVault {
     }
 
     /// @notice Creates a withdrawal request and starts the timelock when required.
+    /// @dev Reserves the spend budget before the request is stored, so a client cannot
+    ///      queue many requests inside the limit and execute them all at once.
     function requestWithdrawal(address asset, address to, uint256 amount, uint64 deadline)
         external
         returns (uint256 id)
@@ -144,6 +183,8 @@ contract PqVault {
         if (amount == 0) revert ZeroAmount();
         if (amount > balanceOf[asset]) revert InsufficientBalance();
         if (deadline <= block.timestamp) revert DeadlinePassed();
+
+        policy.reserve(asset, amount);
 
         id = requestCount++;
         uint64 executeAfter = uint64(block.timestamp);
@@ -188,7 +229,8 @@ contract PqVault {
     }
 
     /// @notice Cancels a pending withdrawal with a quorum of guardian signatures.
-    /// @dev Guardians can stop a withdrawal but cannot move funds.
+    /// @dev Guardians can stop a withdrawal but cannot move funds. The reserved budget is
+    ///      returned because the money never moved.
     function cancelWithdrawal(uint256 id, bytes[] calldata publicKeys, bytes[] calldata signatures) external {
         Request storage request = _requests[id];
         if (request.executed || request.cancelled) revert AlreadyClosed();
@@ -196,7 +238,67 @@ contract PqVault {
         _checkQuorum(_guardians, guardianThreshold, publicKeys, signatures, cancelDigest(id));
 
         request.cancelled = true;
+        policy.release(request.asset, request.amount);
         emit WithdrawalCancelled(id);
+    }
+
+    /// @notice Initiates a signer-set change with a guardian quorum.
+    /// @dev The new set is committed by hash; the full set is supplied again at execution.
+    ///      Any current signer can veto it during the seven-day delay.
+    function initiateRecovery(
+        bytes32[] calldata newSigners,
+        uint8 newThreshold,
+        bytes[] calldata guardianPublicKeys,
+        bytes[] calldata guardianSignatures
+    ) external returns (uint256 id) {
+        _validateRecoverySet(newSigners, newThreshold);
+
+        id = recoveryCount;
+        bytes32 newSignersHash = keccak256(abi.encode(newSigners));
+        _checkQuorum(
+            _guardians,
+            guardianThreshold,
+            guardianPublicKeys,
+            guardianSignatures,
+            _recoveryDigest(id, newSignersHash, newThreshold)
+        );
+
+        recoveryCount = id + 1;
+        uint64 executeAfter = uint64(block.timestamp + RECOVERY_TIMELOCK);
+        _recoveries[id] = Recovery({
+            newSignersHash: newSignersHash,
+            newThreshold: newThreshold,
+            executeAfter: executeAfter,
+            executed: false,
+            cancelled: false
+        });
+
+        emit RecoveryInitiated(id, newSignersHash, newThreshold, executeAfter);
+    }
+
+    /// @notice Vetoes a pending recovery with one current signer signature.
+    function vetoRecovery(uint256 id, bytes calldata publicKey, bytes calldata signature) external {
+        Recovery storage recovery = _recoveries[id];
+        if (recovery.executed || recovery.cancelled) revert RecoveryClosed();
+
+        bytes32 pkHash = keccak256(publicKey);
+        if (!_contains(_signers, pkHash)) revert NotSigner();
+        if (!IPqVerifier(verifier).verify(publicKey, signature, recoveryVetoDigest(id))) revert BadSignature();
+
+        recovery.cancelled = true;
+        emit RecoveryVetoed(id, pkHash);
+    }
+
+    /// @notice Executes a recovery after its delay. Anyone may submit the stored set.
+    function executeRecovery(uint256 id, bytes32[] calldata newSigners) external {
+        Recovery storage recovery = _recoveries[id];
+        if (recovery.executed || recovery.cancelled) revert RecoveryClosed();
+        if (block.timestamp < recovery.executeAfter) revert RecoveryNotYetExecutable();
+        if (keccak256(abi.encode(newSigners)) != recovery.newSignersHash) revert RecoveryHashMismatch();
+
+        recovery.executed = true;
+        _replaceSigners(newSigners, recovery.newThreshold);
+        emit RecoveryExecuted(id, recovery.newSignersHash, recovery.newThreshold);
     }
 
     /// @notice Digest the signers authorize for a request.
@@ -221,6 +323,25 @@ contract PqVault {
         return keccak256(abi.encode(DOMAIN_CANCEL, block.chainid, address(this), id));
     }
 
+    /// @notice Digest the guardians authorize to initiate a recovery.
+    function recoveryDigest(uint256 id, bytes32[] calldata newSigners, uint8 newThreshold)
+        public
+        view
+        returns (bytes32)
+    {
+        return _recoveryDigest(id, keccak256(abi.encode(newSigners)), newThreshold);
+    }
+
+    /// @notice Digest a current signer authorizes to veto a recovery.
+    function recoveryVetoDigest(uint256 id) public view returns (bytes32) {
+        return keccak256(abi.encode(DOMAIN_RECOVERY_VETO, block.chainid, address(this), id));
+    }
+
+    /// @notice Full recovery data.
+    function getRecovery(uint256 id) external view returns (Recovery memory) {
+        return _recoveries[id];
+    }
+
     /// @notice Full request data.
     function getRequest(uint256 id) external view returns (Request memory) {
         return _requests[id];
@@ -234,6 +355,10 @@ contract PqVault {
     /// @notice Guardian key hashes.
     function guardians() external view returns (bytes32[] memory) {
         return _guardians;
+    }
+
+    function _recoveryDigest(uint256 id, bytes32 newSignersHash, uint8 newThreshold) private view returns (bytes32) {
+        return keccak256(abi.encode(DOMAIN_RECOVERY, block.chainid, address(this), id, newSignersHash, newThreshold));
     }
 
     function _checkQuorum(
@@ -262,6 +387,35 @@ contract PqVault {
             if (hashes[i] == hash) return true;
         }
         return false;
+    }
+
+    function _validateConfigSet(bytes32[] memory set, uint8 required) private pure {
+        if (set.length == 0 || required == 0 || required > set.length || _hasDuplicate(set)) {
+            revert InvalidConfig();
+        }
+    }
+
+    function _validateRecoverySet(bytes32[] memory set, uint8 required) private pure {
+        if (set.length == 0 || required == 0 || required > set.length || _hasDuplicate(set)) {
+            revert InvalidSignerSet();
+        }
+    }
+
+    function _hasDuplicate(bytes32[] memory set) private pure returns (bool) {
+        for (uint256 i; i < set.length; ++i) {
+            for (uint256 j; j < i; ++j) {
+                if (set[i] == set[j]) return true;
+            }
+        }
+        return false;
+    }
+
+    function _replaceSigners(bytes32[] memory newSigners, uint8 newThreshold) private {
+        delete _signers;
+        for (uint256 i; i < newSigners.length; ++i) {
+            _signers.push(newSigners[i]);
+        }
+        threshold = newThreshold;
     }
 
     function _send(address asset, address to, uint256 amount) private {

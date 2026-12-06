@@ -10,6 +10,7 @@
 #   4. queue   above the threshold and prove the timelock holds it
 #   4b. advance 48 hours and execute the same request when the node supports it
 #   5. cancel  a fresh request with two of three guardian keys
+#   5b. recovery: guardians propose a new signer set, a current signer vetoes it
 #   6. invariants: what the vault owes equals what it holds
 #
 # Nitro devnodes do not expose evm_increaseTime, so stage 4b is recorded as skipped
@@ -27,6 +28,9 @@ contracts=$(cd "$here/../../contracts" && pwd)
 SIGNER_BIN="${SIGNER_BIN:-$(cd "$here/../../verifier" && pwd)/target/release/pqcc-sign}"
 REPORT_DIR="${REPORT_DIR:-$here/../../e2e}"
 LARGE_THRESHOLD="${LARGE_THRESHOLD:-1000000000000000000}"
+TX_LIMIT="${TX_LIMIT:-10000000000000000000}"
+DAILY_LIMIT="${DAILY_LIMIT:-100000000000000000000}"
+MONTHLY_LIMIT="${MONTHLY_LIMIT:-300000000000000000000}"
 VENDOR="${VENDOR:-0x0000000000000000000000000000000000000b0b}"
 TREASURY="${TREASURY:-0x000000000000000000000000000000000000a11c}"
 TIMELOCK_SECONDS=172800
@@ -83,12 +87,10 @@ guardian_1=$(field "$G1" pk_hash)
 guardian_2=$(field "$G2" pk_hash)
 guardian_3=$(field "$G3" pk_hash)
 bytecode=$(cd "$contracts" && forge inspect src/PqVault.sol:PqVault bytecode)
+config="([$signer_1,$signer_2,$signer_3],2,[$guardian_1,$guardian_2,$guardian_3],2,[$ZERO_ASSET],[$LARGE_THRESHOLD],[$TX_LIMIT],[$DAILY_LIMIT],[$MONTHLY_LIMIT])"
 encoded=$(cast abi-encode \
-  "constructor(address,bytes32[],uint8,bytes32[],uint8,address[],uint256[])" \
-  "$VERIFIER" \
-  "[$signer_1,$signer_2,$signer_3]" 2 \
-  "[$guardian_1,$guardian_2,$guardian_3]" 2 \
-  "[$ZERO_ASSET]" "[$LARGE_THRESHOLD]")
+  "constructor(address,(bytes32[],uint8,bytes32[],uint8,address[],uint256[],uint256[],uint256[],uint256[]))" \
+  "$VERIFIER" "$config")
 # Arbitrum charges a transaction's compressed data as L1 poster gas before the EVM runs,
 # which forge script's estimate missed. The devnode starts with a 50 gwei L1 base fee and
 # a 0.1 gwei L2 base fee, so this 6.6 KB initcode costs roughly 32M gas of poster cost
@@ -129,7 +131,7 @@ echo "== stage 2: deposit 5 ETH"
 stage deposit "$(send_json "$VAULT" "deposit()" --value 5ether)"
 
 echo "== stage 3: routine payment of 0.5 ETH, two of three signers"
-VENDOR_BEFORE=$(cast balance "$VENDOR" --rpc-url "$RPC_URL")"
+VENDOR_BEFORE=$(cast balance "$VENDOR" --rpc-url "$RPC_URL")
 deadline=$(( $(date +%s) + 432000 ))
 stage request-payment "$(send_json "$VAULT" "requestWithdrawal(address,address,uint256,uint64)" \
   "$ZERO_ASSET" "$VENDOR" 500000000000000000 "$deadline")"
@@ -181,6 +183,24 @@ g1=$(sign "$(seed_for 4)" "$cancel_digest"); g2=$(sign "$(seed_for 5)" "$cancel_
 stage cancel "$(send_json "$VAULT" "cancelWithdrawal(uint256,bytes[],bytes[])" "$CANCEL_ID" \
   "[$(field "$g1" public_key),$(field "$g2" public_key)]" \
   "[$(field "$g1" signature),$(field "$g2" signature)]")"
+
+echo "== stage 5b: recovery initiation and owner veto"
+new_signers="[$signer_2,$signer_3]"
+recovery_id=$(cast call "$VAULT" "recoveryCount()(uint256)" --rpc-url "$RPC_URL")
+recovery_digest=$(cast call "$VAULT" "recoveryDigest(uint256,bytes32[],uint8)(bytes32)" \
+  "$recovery_id" "$new_signers" 2 --rpc-url "$RPC_URL")
+rg1=$(sign "$(seed_for 4)" "$recovery_digest"); rg2=$(sign "$(seed_for 5)" "$recovery_digest")
+stage recovery-init "$(send_json "$VAULT" "initiateRecovery(bytes32[],uint8,bytes[],bytes[])" \
+  "$new_signers" 2 \
+  "[$(field "$rg1" public_key),$(field "$rg2" public_key)]" \
+  "[$(field "$rg1" signature),$(field "$rg2" signature)]")"
+
+veto_digest=$(cast call "$VAULT" "recoveryVetoDigest(uint256)(bytes32)" "$recovery_id" --rpc-url "$RPC_URL")
+v1=$(sign "$(seed_for 1)" "$veto_digest")
+stage recovery-veto "$(send_json "$VAULT" "vetoRecovery(uint256,bytes,bytes)" "$recovery_id" \
+  "$(field "$v1" public_key)" "$(field "$v1" signature)")"
+recovery_state=$(cast call "$VAULT" "getRecovery(uint256)" "$recovery_id" --rpc-url "$RPC_URL")
+case "$recovery_state" in *true*) ;; *) echo "the recovery was not vetoed"; exit 1;; esac
 
 echo "== stage 6: invariants"
 balance=$(cast call "$VAULT" "balanceOf(address)(uint256)" "$ZERO_ASSET" --rpc-url "$RPC_URL" | awk '{print $1}')

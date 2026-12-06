@@ -48,11 +48,53 @@ contract PqPolicyTest is Test {
             policy.reserve(ETH, TX_LIMIT);
         }
 
-        vm.warp(block.timestamp + 24 hours + 1);
+        _warp(24 hours + 1);
         policy.reserve(ETH, TX_LIMIT);
 
         (uint256 daily,) = policy.remaining(ETH);
         assertEq(daily, DAILY_LIMIT - TX_LIMIT);
+    }
+
+    // ---------------------------------------------------------------- monthly
+
+    function test_monthly_limit() public {
+        // The monthly limit equals the daily one: after the daily bucket rolls, the next
+        // withdrawal must hit the monthly limit instead of the daily one.
+        PqPolicy p = new PqPolicy(address(this), _assets(), _tx(), _daily(), _one(DAILY_LIMIT));
+        for (uint256 i; i < 10; ++i) {
+            p.reserve(ETH, TX_LIMIT);
+        }
+
+        _warp(24 hours + 1);
+        vm.expectRevert(abi.encodeWithSelector(PqPolicy.LimitExceeded.selector, PqPolicy.Kind.Monthly));
+        p.reserve(ETH, 1);
+    }
+
+    function test_monthly_limit_over_three_days() public {
+        PqPolicy p = new PqPolicy(address(this), _assets(), _tx(), _daily(), _one(3 * DAILY_LIMIT));
+        for (uint256 day; day < 3; ++day) {
+            for (uint256 i; i < 10; ++i) {
+                p.reserve(ETH, TX_LIMIT);
+            }
+            _warp(24 hours + 1);
+        }
+
+        vm.expectRevert(abi.encodeWithSelector(PqPolicy.LimitExceeded.selector, PqPolicy.Kind.Monthly));
+        p.reserve(ETH, 1);
+    }
+
+    function test_monthly_window_rolls_over() public {
+        PqPolicy p = new PqPolicy(address(this), _assets(), _tx(), _daily(), _one(DAILY_LIMIT));
+        for (uint256 i; i < 10; ++i) {
+            p.reserve(ETH, TX_LIMIT);
+        }
+
+        _warp(30 days + 1);
+        p.reserve(ETH, TX_LIMIT);
+
+        (uint256 daily, uint256 monthly) = p.remaining(ETH);
+        assertEq(daily, DAILY_LIMIT - TX_LIMIT);
+        assertEq(monthly, DAILY_LIMIT - TX_LIMIT);
     }
 
     // ---------------------------------------------------------------- releasing
@@ -69,7 +111,7 @@ contract PqPolicyTest is Test {
     function test_release_saturates_at_zero() public {
         policy.reserve(ETH, TX_LIMIT);
         // A cancellation after the window rolled over must not underflow the counter.
-        vm.warp(block.timestamp + 24 hours + 1);
+        _warp(24 hours + 1);
         policy.release(ETH, TX_LIMIT);
 
         (uint256 daily,) = policy.remaining(ETH);
@@ -121,6 +163,13 @@ contract PqPolicyTest is Test {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /// @dev `block.timestamp` is assumed constant across a transaction, so a second
+    ///      `vm.warp(block.timestamp + ...)` is folded into the first value and does not
+    ///      advance time. The cheatcode timestamp is the authoritative one.
+    function _warp(uint256 seconds_) internal {
+        vm.warp(vm.getBlockTimestamp() + seconds_);
+    }
 
     /// A policy with a tight monthly limit, so the monthly rule can be isolated from the
     /// daily one.

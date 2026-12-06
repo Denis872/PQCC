@@ -29,23 +29,14 @@ contract PqVaultFactory {
 
     /// @notice Creates a vault for the given parameter set.
     /// @param parameterSet 44, 65 or 87.
-    /// @param salt CREATE2 salt; the same salt and parameters yield the same address.
-    function createVault(
-        uint8 parameterSet,
-        bytes32 salt,
-        bytes32[] calldata signers,
-        uint8 threshold,
-        bytes32[] calldata guardians,
-        uint8 guardianThreshold,
-        address[] calldata assets,
-        uint256[] calldata largeThresholds
-    ) external returns (address vault) {
+    /// @param salt CREATE2 salt; the same salt, verifier and config yield the same address.
+    function createVault(uint8 parameterSet, bytes32 salt, PqVault.Config calldata config)
+        external
+        returns (address vault)
+    {
         address verifier = verifierFor(parameterSet);
 
-        bytes memory code = bytes.concat(
-            type(PqVault).creationCode,
-            abi.encode(verifier, signers, threshold, guardians, guardianThreshold, assets, largeThresholds)
-        );
+        bytes memory code = bytes.concat(type(PqVault).creationCode, abi.encode(verifier, config));
 
         assembly {
             vault := create2(0, add(code, 0x20), mload(code), salt)

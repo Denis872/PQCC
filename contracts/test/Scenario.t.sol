@@ -71,11 +71,7 @@ contract ScenarioTest is Test {
         usdc.mint(address(this), 1_000_000e6);
 
         factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
-        vault = PqVault(
-            factory.createVault(
-                uint8(44), bytes32(uint256(1)), _signers(), uint8(2), _guardians(), uint8(2), _assets(), _limits()
-            )
-        );
+        vault = PqVault(factory.createVault(uint8(44), bytes32(uint256(1)), _config()));
         usdc.approve(address(vault), type(uint256).max);
     }
 
@@ -113,17 +109,13 @@ contract ScenarioTest is Test {
 
         // 5. The treasury re-issues it, waits out the timelock and it executes.
         uint256 reissued = vault.requestWithdrawal(address(0), TREASURY, 2 ether, DEADLINE);
-        vm.warp(block.timestamp + 48 hours + 1);
+        _warp(48 hours + 1);
         _execute(vault, reissued, pk1, pk3);
         assertEq(vault.balanceOf(address(0)), 7.5 ether);
 
         // 6. Cross-vault replay: a signature for vault A does not execute a request on B,
         //    even with the same signers, asset, recipient and amount.
-        PqVault other = PqVault(
-            factory.createVault(
-                uint8(44), bytes32(uint256(2)), _signers(), uint8(2), _guardians(), uint8(2), _assets(), _limits()
-            )
-        );
+        PqVault other = PqVault(factory.createVault(uint8(44), bytes32(uint256(2)), _config()));
         other.deposit{value: 1 ether}();
 
         uint256 here = vault.requestWithdrawal(address(0), VENDOR, 0.1 ether, DEADLINE);
@@ -155,7 +147,42 @@ contract ScenarioTest is Test {
         assertEq(vault.getRequest(first).executed, false);
         assertEq(vault.balanceOf(address(0)), balanceBefore);
 
-        // 8. Invariant: what the vault owes equals what it holds.
+        // 8. Guardians recover a lost signer set: 2/3 propose a new set, seven days pass,
+        //    and a current owner can veto it with one signature. Guardians never move
+        //    funds; recovery only changes the signer set.
+        bytes32[] memory newSigners = _newSigners();
+        uint256 recoveryId = vault.recoveryCount();
+        bytes32 recoveryDigest = vault.recoveryDigest(recoveryId, newSigners, 2);
+        (bytes[] memory guardianKeys, bytes[] memory guardianSigs) = _pair(g1, g2, recoveryDigest);
+        vault.initiateRecovery(newSigners, 2, guardianKeys, guardianSigs);
+
+        uint256 balanceBeforeRecovery = vault.balanceOf(address(0));
+        bytes32 vetoDigest = vault.recoveryVetoDigest(recoveryId);
+        vault.vetoRecovery(recoveryId, pk1, abi.encodePacked(vetoDigest));
+
+        _warp(7 days + 1);
+        vm.expectRevert(PqVault.RecoveryClosed.selector);
+        vault.executeRecovery(recoveryId, newSigners);
+
+        // The guardians retry; nobody vetoes this one, so the new set takes over.
+        uint256 secondRecovery = vault.recoveryCount();
+        bytes32 secondDigest = vault.recoveryDigest(secondRecovery, newSigners, 2);
+        (guardianKeys, guardianSigs) = _pair(g1, g2, secondDigest);
+        vault.initiateRecovery(newSigners, 2, guardianKeys, guardianSigs);
+
+        _warp(7 days + 1);
+        vault.executeRecovery(secondRecovery, newSigners);
+        assertEq(vault.threshold(), 2);
+        assertEq(vault.balanceOf(address(0)), balanceBeforeRecovery);
+
+        // The new set authorizes a payment; the old key no longer can.
+        uint256 afterRecovery = vault.requestWithdrawal(address(0), VENDOR, 0.1 ether, DEADLINE);
+        (bytes[] memory oldKeys, bytes[] memory oldSigs) = _pair(pk1, pk2, vault.digestFor(afterRecovery));
+        vm.expectRevert(PqVault.NotSigner.selector);
+        vault.executeWithdrawal(afterRecovery, oldKeys, oldSigs);
+        _execute(vault, afterRecovery, pk2, pk3);
+
+        // 9. Invariant: what the vault owes equals what it holds.
         assertEq(address(vault).balance, vault.balanceOf(address(0)));
         assertEq(usdc.balanceOf(address(vault)), vault.balanceOf(address(usdc)));
     }
@@ -170,6 +197,33 @@ contract ScenarioTest is Test {
     function _cancel(PqVault target, uint256 id, bytes memory first, bytes memory second) internal {
         (bytes[] memory keys, bytes[] memory sigs) = _pair(first, second, target.cancelDigest(id));
         target.cancelWithdrawal(id, keys, sigs);
+    }
+
+    function _newSigners() internal view returns (bytes32[] memory list) {
+        list = new bytes32[](2);
+        list[0] = keccak256(pk2);
+        list[1] = keccak256(pk3);
+    }
+
+    /// @dev A second relative `vm.warp(block.timestamp + ...)` is folded into the first
+    ///      value, because the compiler treats `block.timestamp` as constant in a
+    ///      transaction. The cheatcode timestamp is the authoritative one.
+    function _warp(uint256 seconds_) internal {
+        vm.warp(vm.getBlockTimestamp() + seconds_);
+    }
+
+    function _config() internal view returns (PqVault.Config memory) {
+        return PqVault.Config({
+            signers: _signers(),
+            threshold: 2,
+            guardians: _guardians(),
+            guardianThreshold: 2,
+            assets: _assets(),
+            largeThresholds: _limits(),
+            txLimits: _txLimits(),
+            dailyLimits: _dailyLimits(),
+            monthlyLimits: _monthlyLimits()
+        });
     }
 
     function _signers() internal view returns (bytes32[] memory list) {
@@ -196,6 +250,24 @@ contract ScenarioTest is Test {
         list = new uint256[](2);
         list[0] = ETH_LARGE;
         list[1] = USDC_LARGE;
+    }
+
+    function _txLimits() internal pure returns (uint256[] memory list) {
+        list = new uint256[](2);
+        list[0] = 10 ether;
+        list[1] = 1_000_000e6;
+    }
+
+    function _dailyLimits() internal pure returns (uint256[] memory list) {
+        list = new uint256[](2);
+        list[0] = 100 ether;
+        list[1] = 10_000_000e6;
+    }
+
+    function _monthlyLimits() internal pure returns (uint256[] memory list) {
+        list = new uint256[](2);
+        list[0] = 300 ether;
+        list[1] = 30_000_000e6;
     }
 
     function _pair(bytes memory first, bytes memory second, bytes32 digest)

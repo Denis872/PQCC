@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 
+import {PqPolicy} from "../src/PqPolicy.sol";
 import {PqVault} from "../src/PqVault.sol";
 import {PqVaultFactory} from "../src/PqVaultFactory.sol";
 import {FeeOnTransferERC20, MockERC20, MockVerifier} from "./mocks/Mocks.sol";
@@ -34,7 +35,7 @@ contract PqVaultTest is Test {
         token = new MockERC20();
         other = new MockERC20();
 
-        vault = new PqVault(address(verifier), _signers(), 2, _guardians(), 2, _assets(address(token)), _limits());
+        vault = new PqVault(address(verifier), _config(address(token)));
 
         token.mint(address(this), 1_000_000e6);
         token.approve(address(vault), type(uint256).max);
@@ -77,13 +78,78 @@ contract PqVaultTest is Test {
 
         address[] memory assets = new address[](1);
         assets[0] = address(feeToken);
-        uint256[] memory limits = new uint256[](1);
-        limits[0] = 1e6;
 
-        PqVault feeVault = new PqVault(address(verifier), _signers(), 2, _guardians(), 2, assets, limits);
+        PqVault.Config memory config = PqVault.Config({
+            signers: _signers(),
+            threshold: 2,
+            guardians: _guardians(),
+            guardianThreshold: 2,
+            assets: assets,
+            largeThresholds: _one(1e6),
+            txLimits: _one(1e6),
+            dailyLimits: _one(1e7),
+            monthlyLimits: _one(1e8)
+        });
+
+        PqVault feeVault = new PqVault(address(verifier), config);
 
         vm.expectRevert(PqVault.TransferFailed.selector);
         feeVault.depositToken(address(feeToken), 1_000);
+    }
+
+    // ------------------------------------------------------------------ policy
+
+    function test_policy_is_deployed_by_the_vault() public view {
+        assertEq(address(vault.policy()).code.length > 0, true);
+        assertEq(vault.policy().vault(), address(vault));
+    }
+
+    function test_request_reserves_policy_budget() public {
+        vault.deposit{value: 1 ether}();
+        (uint256 dailyBefore, uint256 monthlyBefore) = vault.policy().remaining(address(0));
+
+        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.4 ether, DEADLINE);
+        (uint256 dailyAfter, uint256 monthlyAfter) = vault.policy().remaining(address(0));
+        assertEq(dailyAfter, dailyBefore - 0.4 ether);
+        assertEq(monthlyAfter, monthlyBefore - 0.4 ether);
+
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
+        vault.executeWithdrawal(id, pks, sigs);
+
+        (uint256 dailyFinal, uint256 monthlyFinal) = vault.policy().remaining(address(0));
+        assertEq(dailyFinal, dailyAfter);
+        assertEq(monthlyFinal, monthlyAfter);
+    }
+
+    function test_cancel_releases_policy_budget() public {
+        vault.deposit{value: 1 ether}();
+        (uint256 dailyBefore,) = vault.policy().remaining(address(0));
+
+        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.4 ether, DEADLINE);
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkG1, pkG2, vault.cancelDigest(id));
+        vault.cancelWithdrawal(id, pks, sigs);
+
+        (uint256 dailyAfter,) = vault.policy().remaining(address(0));
+        assertEq(dailyAfter, dailyBefore);
+    }
+
+    function test_request_above_policy_transaction_limit_reverts() public {
+        PqVault limited = _vaultWithPolicy(_one(0.1 ether), _one(1 ether), _one(3 ether));
+        limited.deposit{value: 1 ether}();
+
+        vm.expectRevert(abi.encodeWithSelector(PqPolicy.LimitExceeded.selector, PqPolicy.Kind.Transaction));
+        limited.requestWithdrawal(address(0), RECIPIENT, 0.2 ether, DEADLINE);
+    }
+
+    function test_request_above_policy_daily_limit_reverts() public {
+        PqVault limited = _vaultWithPolicy(_one(0.1 ether), _one(0.2 ether), _one(1 ether));
+        limited.deposit{value: 1 ether}();
+
+        limited.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        limited.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+
+        vm.expectRevert(abi.encodeWithSelector(PqPolicy.LimitExceeded.selector, PqPolicy.Kind.Daily));
+        limited.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
     }
 
     // ------------------------------------------------------------- withdrawals
@@ -236,33 +302,11 @@ contract PqVaultTest is Test {
 
         address predicted = vm.computeCreate2Address(
             bytes32(uint256(1)),
-            keccak256(
-                bytes.concat(
-                    type(PqVault).creationCode,
-                    abi.encode(
-                        address(verifier),
-                        _signers(),
-                        uint8(2),
-                        _guardians(),
-                        uint8(2),
-                        _assets(address(token)),
-                        _limits()
-                    )
-                )
-            ),
+            keccak256(bytes.concat(type(PqVault).creationCode, abi.encode(address(verifier), _config(address(token))))),
             address(factory)
         );
 
-        address deployed = factory.createVault(
-            uint8(65),
-            bytes32(uint256(1)),
-            _signers(),
-            uint8(2),
-            _guardians(),
-            uint8(2),
-            _assets(address(token)),
-            _limits()
-        );
+        address deployed = factory.createVault(uint8(65), bytes32(uint256(1)), _config(address(token)));
 
         assertEq(deployed, predicted);
         assertEq(factory.verifierFor(65), address(verifier));
@@ -300,6 +344,65 @@ contract PqVaultTest is Test {
         list = new uint256[](2);
         list[0] = ETH_LARGE;
         list[1] = TOKEN_LARGE;
+    }
+
+    function _txLimits() internal pure returns (uint256[] memory list) {
+        list = new uint256[](2);
+        list[0] = 10 ether;
+        list[1] = 1_000_000e6;
+    }
+
+    function _dailyLimits() internal pure returns (uint256[] memory list) {
+        list = new uint256[](2);
+        list[0] = 100 ether;
+        list[1] = 10_000_000e6;
+    }
+
+    function _monthlyLimits() internal pure returns (uint256[] memory list) {
+        list = new uint256[](2);
+        list[0] = 300 ether;
+        list[1] = 30_000_000e6;
+    }
+
+    function _one(uint256 value) internal pure returns (uint256[] memory list) {
+        list = new uint256[](1);
+        list[0] = value;
+    }
+
+    function _config(address token_) internal view returns (PqVault.Config memory) {
+        return PqVault.Config({
+            signers: _signers(),
+            threshold: 2,
+            guardians: _guardians(),
+            guardianThreshold: 2,
+            assets: _assets(token_),
+            largeThresholds: _limits(),
+            txLimits: _txLimits(),
+            dailyLimits: _dailyLimits(),
+            monthlyLimits: _monthlyLimits()
+        });
+    }
+
+    function _vaultWithPolicy(uint256[] memory txLimits, uint256[] memory dailyLimits, uint256[] memory monthlyLimits)
+        internal
+        returns (PqVault)
+    {
+        address[] memory assets = new address[](1);
+        assets[0] = address(0);
+
+        PqVault.Config memory config = PqVault.Config({
+            signers: _signers(),
+            threshold: 2,
+            guardians: _guardians(),
+            guardianThreshold: 2,
+            assets: assets,
+            largeThresholds: _one(ETH_LARGE),
+            txLimits: txLimits,
+            dailyLimits: dailyLimits,
+            monthlyLimits: monthlyLimits
+        });
+
+        return new PqVault(address(verifier), config);
     }
 
     function _pair(bytes memory first, bytes memory second, bytes32 digest)
