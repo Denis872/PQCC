@@ -63,13 +63,26 @@ echo "signer 1 pk_hash: $(field "$S1" pk_hash)"
 echo "== stage 1: deploy the vault"
 # cast send --create honours --gas-limit, which forge script --broadcast ignored on this
 # devnode: the node rejected the transaction four times with "intrinsic gas too low".
+# The constructor takes the verifier and the derived key hashes; forge script used to read
+# these from the environment, cast abi-encode takes them as arguments.
+signer_1=$(field "$S1" pk_hash)
+signer_2=$(field "$S2" pk_hash)
+signer_3=$(field "$S3" pk_hash)
+guardian_1=$(field "$G1" pk_hash)
+guardian_2=$(field "$G2" pk_hash)
+guardian_3=$(field "$G3" pk_hash)
 bytecode=$(cd "$contracts" && forge inspect src/PqVault.sol:PqVault bytecode)
-encoded=$(cast abi-encode "constructor(bytes32[],uint8,bytes32[],uint8,address[],uint256[])" \
-  "[$SIGNER_1,$SIGNER_2,$SIGNER_3]" 2 \
-  "[$GUARDIAN_1,$GUARDIAN_2,$GUARDIAN_3]" 2 \
+encoded=$(cast abi-encode \
+  "constructor(address,bytes32[],uint8,bytes32[],uint8,address[],uint256[])" \
+  "$VERIFIER" \
+  "[$signer_1,$signer_2,$signer_3]" 2 \
+  "[$guardian_1,$guardian_2,$guardian_3]" 2 \
   "[$ZERO_ASSET]" "[$LARGE_THRESHOLD]")
-receipt=$(cast send --create "${bytecode}${encoded#0x}" --gas-limit 8000000 \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --json)
+# All options must precede --create: it is a clap subcommand, and anything after it is
+# parsed as its code/signature/arguments, not as a cast option.
+receipt=$(cast send --gas-limit 8000000 \
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --json \
+  --create "${bytecode}${encoded#0x}")
 VAULT=$(jq -r '.contractAddress' <<<"$receipt")
 deploy_tx=$(jq -r '.transactionHash' <<<"$receipt")
 [ -n "${VAULT:-}" ] && [ "$VAULT" != "null" ] || { echo "could not read the vault address"; exit 1; }
