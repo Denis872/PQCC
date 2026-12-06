@@ -43,9 +43,19 @@ jobs:
         with:
           workspaces: verifier
 
-      - uses: taiki-e/install-action@v2
+      # install-action does not support cargo-stylus 0.10.10 and falls back to
+      # cargo-binstall, which builds it from source on every run (~4 minutes).
+      # deploy-sepolia already caches the same binary under this key; share it.
+      - name: Cache cargo-stylus
+        id: stylus-cache
+        uses: actions/cache@v4
         with:
-          tool: cargo-stylus@0.10.10
+          path: ~/.cargo/bin/cargo-stylus
+          key: cargo-stylus-0.10.10-${{ runner.os }}
+
+      - name: Install cargo-stylus
+        if: steps.stylus-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-stylus --version 0.10.10 --locked
 
       - name: Start the local Nitro devnode
         run: |
