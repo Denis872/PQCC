@@ -144,6 +144,15 @@ pub extern "C" fn pq_verify(parameter_set: u32, key_len: u32, signature_len: u32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard};
+
+    /// The ABI shares one static buffer, exactly like the wasm module. Tests run in
+    /// parallel by default, so they must take turns or they overwrite each other.
+    static LOCK: Mutex<()> = Mutex::new(());
+
+    fn serialised() -> MutexGuard<'static, ()> {
+        LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
 
     fn prepare(seed_bytes: [u8; 32], digest_bytes: [u8; 32]) -> &'static mut [u8] {
         let buf = buffer();
@@ -154,6 +163,7 @@ mod tests {
 
     #[test]
     fn sign_then_verify_round_trips() {
+        let _guard = serialised();
         prepare([7u8; 32], [9u8; 32]);
         let key_len = pq_public_key(44);
         let signature_len = pq_sign(44);
@@ -163,6 +173,7 @@ mod tests {
 
     #[test]
     fn tampering_with_the_digest_fails_verification() {
+        let _guard = serialised();
         prepare([7u8; 32], [9u8; 32]);
         let key_len = pq_public_key(44) as u32;
         let signature_len = pq_sign(44) as u32;
@@ -175,6 +186,7 @@ mod tests {
 
     #[test]
     fn key_hash_is_written() {
+        let _guard = serialised();
         prepare([7u8; 32], [9u8; 32]);
         assert_eq!(pq_key_hash(44), 32);
         let buf = buffer();
@@ -184,6 +196,7 @@ mod tests {
 
     #[test]
     fn unknown_parameter_set_is_rejected() {
+        let _guard = serialised();
         prepare([7u8; 32], [9u8; 32]);
         assert_eq!(pq_public_key(99), -1);
         assert_eq!(pq_sign(99), -1);
