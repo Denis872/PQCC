@@ -1,0 +1,10 @@
+[package]
+name = "pqcc-sign"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Signs a digest with an ML-DSA key derived from a seed, for end-to-end tests"
+
+[dependencies]
+pqcc-ml-dsa = { path = "../core", features = ["sign"] }
+sha3 = "0.10"

@@ -1,0 +1,121 @@
+name: e2e devnode
+
+# End-to-end scenario against a local Nitro devnode: the real Stylus verifier checks
+# real ML-DSA signatures over digests that the vault produces on chain. Runs on every
+# change to the contracts, the verifier, or the scenario itself, so a broken scenario
+# cannot sit unnoticed.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "contracts/**"
+      - "ops/e2e/**"
+      - "verifier/**"
+      - ".github/workflows/e2e-devnode.yml"
+
+permissions:
+  contents: read
+
+env:
+  NITRO_IMAGE: offchainlabs/nitro-node:v3.11.1-8512b8c
+  RPC_URL: http://localhost:8547
+  DEPLOYER_KEY: b6b15c8cb491557369f3c7d2c287b053eb229daa9c22138887752191c9520659
+
+jobs:
+  scenario:
+    name: full lifecycle
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.91.0"
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: verifier
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-stylus@0.10.10
+
+      - name: Start the local Nitro devnode
+        run: |
+          set -euo pipefail
+          docker run -d --name nitro-devnode -p 8547:8547 \
+            "$NITRO_IMAGE" \
+            --dev --http.addr 0.0.0.0 --http.api=net,web3,eth,debug
+          for attempt in $(seq 1 90); do
+            if curl -sf -X POST -H 'Content-Type: application/json' \
+              --data '{"jsonrpc":"2.0","id":1,"method":"net_version","params":[]}' \
+              "$RPC_URL/" | grep -q result; then
+              echo "devnode is up after ${attempt} attempts"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::the devnode did not start"
+          docker logs nitro-devnode | tail -50
+          exit 1
+
+      - name: Build the ML-DSA-44 verifier
+        working-directory: verifier
+        run: cargo build --release --lib -p pqcc-verifier-44 --target wasm32-unknown-unknown
+
+      - name: Deploy the real verifier
+        working-directory: verifier/stylus-44
+        run: |
+          set -euo pipefail
+          cargo stylus deploy \
+            --contract pqcc-verifier-44 \
+            --endpoint "$RPC_URL" \
+            --private-key "$DEPLOYER_KEY" \
+            --no-verify 2>&1 | tee deploy-verifier.log
+          verifier=$(grep -oE 'deployed at address: (0x[0-9a-fA-F]{40})' deploy-verifier.log | tail -1 | awk '{print $NF}')
+          [ -n "$verifier" ] || { echo "::error::could not read the verifier address"; exit 1; }
+          echo "VERIFIER=$verifier" >> "$GITHUB_ENV"
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Build the signer
+        working-directory: verifier
+        run: cargo build --release -p pqcc-sign
+
+      - name: Run the scenario
+        env:
+          PRIVATE_KEY: ${{ env.DEPLOYER_KEY }}
+          SIGNER_BIN: ${{ github.workspace }}/verifier/target/release/pqcc-sign
+          REPORT_DIR: ${{ github.workspace }}/e2e
+        run: |
+          set -o pipefail
+          # Annotations are readable through the API without a token, so the tail of the
+          # scenario log becomes the failure message instead of staying inside a log file.
+          if ! bash ops/e2e/devnode.sh 2>&1 | tee scenario.log; then
+            tail -6 scenario.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            e2e/
+            verifier/stylus-44/deploy-verifier.log
+          if-no-files-found: warn
+
+      - name: Devnode logs
+        if: failure()
+        run: docker logs nitro-devnode | tail -100
+
+      - name: Stop the devnode
+        if: always()
+        run: docker rm -f nitro-devnode || true
