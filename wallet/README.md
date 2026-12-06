@@ -27,8 +27,15 @@ that does not require trusting a custodian.
 
 ## Status
 
-Not implemented. Prototype starts at week 3–4 of
-[docs/dev-plan.md](../docs/dev-plan.md); the QR frame budget is measured at week 6.
+The signer crate exists. `src/lib.rs` derives keys from a seed and signs the vault digest;
+`src/abi.rs` exposes the same functions to a browser through one linear buffer, without
+wasm-bindgen or a bundler. Seven tests assert what matters: the core — the same code the
+Stylus verifier runs — accepts the signature for all three parameter sets, rejects it under
+another context and under another digest, and that signing is deterministic. The wasm build
+is ~207 KB and is compiled in CI on every push.
+
+Still missing: the browser page itself, the QR exchange, and a demo that submits a request
+end to end. The QR frame budget is measured at week 6.
 
 ## Risk to resolve early
 
