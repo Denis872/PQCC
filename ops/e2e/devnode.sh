@@ -8,9 +8,11 @@
 #   2. deposit native ETH into the vault
 #   3. pay     below the threshold, signed by two of three signers
 #   4. queue   above the threshold and prove the timelock holds it
-#   5. wait    out the timelock and execute
-#   6. cancel  a fresh request with two of three guardian keys
-#   7. invariants: what the vault owes equals what it holds
+#   5. cancel  a fresh request with two of three guardian keys
+#   6. invariants: what the vault owes equals what it holds
+#
+# The Nitro devnode has no time-travel RPC, so post-timelock execution is covered by
+# contracts/test/Scenario.t.sol with vm.warp instead of by this script.
 #
 # Requires: RPC_URL, PRIVATE_KEY, VERIFIER.
 set -euo pipefail
@@ -26,7 +28,6 @@ REPORT_DIR="${REPORT_DIR:-$here/../../e2e}"
 LARGE_THRESHOLD="${LARGE_THRESHOLD:-1000000000000000000}"
 VENDOR="${VENDOR:-0x0000000000000000000000000000000000000b0b}"
 TREASURY="${TREASURY:-0x000000000000000000000000000000000000a11c}"
-TIMELOCK_SECONDS=172800
 ZERO_ASSET=0x0000000000000000000000000000000000000000
 
 [ -x "$SIGNER_BIN" ] || { echo "signer binary not found: $SIGNER_BIN"; exit 1; }
@@ -127,14 +128,7 @@ if cast send "$VAULT" "executeWithdrawal(uint256,bytes[],bytes[])" "$LARGE_ID" \
 fi
 echo "timelock held as expected"
 
-echo "== stage 5: advance 48 hours and execute"
-cast rpc evm_increaseTime "$TIMELOCK_SECONDS" --rpc-url "$RPC_URL" > /dev/null
-cast rpc evm_mine --rpc-url "$RPC_URL" > /dev/null
-stage execute-large "$(send_json "$VAULT" "executeWithdrawal(uint256,bytes[],bytes[])" "$LARGE_ID" \
-  "[$(field "$l1" public_key),$(field "$l2" public_key)]" \
-  "[$(field "$l1" signature),$(field "$l2" signature)]")"
-
-echo "== stage 6: cancel a fresh request with two guardians"
+echo "== stage 5: cancel a fresh request with two guardians"
 stage request-cancelled "$(send_json "$VAULT" "requestWithdrawal(address,address,uint256,uint64)" \
   "$ZERO_ASSET" "$VENDOR" 100000000000000000 "$deadline")"
 
@@ -145,7 +139,7 @@ stage cancel "$(send_json "$VAULT" "cancelWithdrawal(uint256,bytes[],bytes[])" "
   "[$(field "$g1" public_key),$(field "$g2" public_key)]" \
   "[$(field "$g1" signature),$(field "$g2" signature)]")"
 
-echo "== stage 7: invariants"
+echo "== stage 6: invariants"
 balance=$(cast call "$VAULT" "balanceOf(address)(uint256)" "$ZERO_ASSET" --rpc-url "$RPC_URL" | awk '{print $1}')
 held=$(cast balance "$VAULT" --rpc-url "$RPC_URL")
 vendor_balance=$(cast balance "$VENDOR" --rpc-url "$RPC_URL")
@@ -157,7 +151,7 @@ echo "large request: $large_state"
 
 [ "$balance" = "$held" ] || { echo "invariant broken: owes $balance, holds $held"; exit 1; }
 [ "$vendor_balance" = "500000000000000000" ] || { echo "vendor balance is $vendor_balance, expected 0.5 ETH"; exit 1; }
-case "$large_state" in *true*) ;; *) echo "the large withdrawal is not marked executed"; exit 1;; esac
+case "$large_state" in *true*) echo "the large withdrawal should still be pending, but is closed"; exit 1;; esac
 echo "invariants hold"
 
 awk -F'\t' 'BEGIN { print "[" } { printf "%s{\"stage\":\"%s\",\"ref\":\"%s\",\"gas\":\"%s\"}", (NR>1?",":""), $1, $2, $3 } END { print "]" }' "$stages" > "$REPORT_DIR/stages.json"
