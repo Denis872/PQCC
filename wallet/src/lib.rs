@@ -120,9 +120,15 @@ pub fn sign_digest(
 
     let mut out = vec![0u8; parameter_set.signature_len()];
     match parameter_set {
-        ParameterSet::MlDsa44 => sign_deterministic::<MlDsa44>(seed, digest, CONTEXT_VAULT, &mut out),
-        ParameterSet::MlDsa65 => sign_deterministic::<MlDsa65>(seed, digest, CONTEXT_VAULT, &mut out),
-        ParameterSet::MlDsa87 => sign_deterministic::<MlDsa87>(seed, digest, CONTEXT_VAULT, &mut out),
+        ParameterSet::MlDsa44 => {
+            sign_deterministic::<MlDsa44>(seed, digest, CONTEXT_VAULT, &mut out)
+        }
+        ParameterSet::MlDsa65 => {
+            sign_deterministic::<MlDsa65>(seed, digest, CONTEXT_VAULT, &mut out)
+        }
+        ParameterSet::MlDsa87 => {
+            sign_deterministic::<MlDsa87>(seed, digest, CONTEXT_VAULT, &mut out)
+        }
     }
     .map_err(|error| match error {
         Error::Signing => WalletError::Signing,
@@ -227,7 +233,10 @@ mod tests {
 
     #[test]
     fn rejects_wrong_lengths() {
-        assert_eq!(public_key(&[0u8; 31], ParameterSet::MlDsa44), Err(WalletError::SeedLength));
+        assert_eq!(
+            public_key(&[0u8; 31], ParameterSet::MlDsa44),
+            Err(WalletError::SeedLength)
+        );
         assert_eq!(
             sign_digest(&SEED, &[0u8; 31], ParameterSet::MlDsa44),
             Err(WalletError::DigestLength)
