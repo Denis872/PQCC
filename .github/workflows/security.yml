@@ -63,6 +63,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
+          submodules: recursive
       - uses: foundry-rs/foundry-toolchain@v1
 
       - name: Compile
@@ -73,3 +74,4 @@ jobs:
         with:
           target: contracts/
           fail-on: high
+          slither-config: contracts/slither.config.json
