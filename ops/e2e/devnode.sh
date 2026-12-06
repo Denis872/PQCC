@@ -61,8 +61,6 @@ G3=$(sign "$(seed_for 6)" "0x$(printf '00%.0s' {1..32})")
 echo "signer 1 pk_hash: $(field "$S1" pk_hash)"
 
 echo "== stage 1: deploy the vault"
-# cast send --create honours --gas-limit, which forge script --broadcast ignored on this
-# devnode: the node rejected the transaction four times with "intrinsic gas too low".
 # The constructor takes the verifier and the derived key hashes; forge script used to read
 # these from the environment, cast abi-encode takes them as arguments.
 signer_1=$(field "$S1" pk_hash)
@@ -78,14 +76,24 @@ encoded=$(cast abi-encode \
   "[$signer_1,$signer_2,$signer_3]" 2 \
   "[$guardian_1,$guardian_2,$guardian_3]" 2 \
   "[$ZERO_ASSET]" "[$LARGE_THRESHOLD]")
+# Arbitrum charges a transaction's compressed data as L1 poster gas before the EVM runs,
+# which forge script's estimate missed. The devnode starts with a 50 gwei L1 base fee and
+# a 0.1 gwei L2 base fee, so this 6.6 KB initcode costs roughly 32M gas of poster cost
+# alone: 8M was rejected with "intrinsic gas too low". 100M covers the poster cost plus
+# the ~1.4M deployment; Nitro caps only the compute part at its per-transaction limit.
+#
 # All options must precede --create: it is a clap subcommand, and anything after it is
 # parsed as its code/signature/arguments, not as a cast option.
-receipt=$(cast send --gas-limit 8000000 \
+if ! receipt=$(cast send --gas-limit 100000000 \
   --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --json \
-  --create "${bytecode}${encoded#0x}")
+  --create "${bytecode}${encoded#0x}"); then
+  echo "$receipt" >&2
+  exit 1
+fi
 VAULT=$(jq -r '.contractAddress' <<<"$receipt")
 deploy_tx=$(jq -r '.transactionHash' <<<"$receipt")
-[ -n "${VAULT:-}" ] && [ "$VAULT" != "null" ] || { echo "could not read the vault address"; exit 1; }
+[ -n "${VAULT:-}" ] && [ "$VAULT" != "null" ] || { echo "could not read the vault address: $receipt"; exit 1; }
+[ "$(jq -r '.status' <<<"$receipt")" = "0x1" ] || { echo "the vault deployment did not succeed: $receipt"; exit 1; }
 echo "vault: $VAULT"
 printf 'deploy\t%s\t%s\n' "$deploy_tx" "" >> "$stages"
 
