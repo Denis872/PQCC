@@ -40,7 +40,17 @@ stages="$REPORT_DIR/stages.tsv"
 
 seed_for() { printf '%062d%02x' 0 "$1"; }
 
-sign() { "$SIGNER_BIN" --param 44 --seed "$1" --digest "$2"; }
+WALLET_SIGN="${WALLET_SIGN:-$(cd "$here/../../wallet" && pwd)/sign.mjs}"
+
+# SIGN_WITH=wasm signs with the browser module through Node, so the scenario can prove the
+# page's exact code path. The default keeps the native CLI.
+sign() {
+  if [ "${SIGN_WITH:-cli}" = "wasm" ]; then
+    node "$WALLET_SIGN" --param 44 --seed "$1" --digest "$2"
+  else
+    "$SIGNER_BIN" --param 44 --seed "$1" --digest "$2"
+  fi
+}
 field() { jq -r ".$2" <<<"$1"; }
 
 stage() {
@@ -104,13 +114,14 @@ echo "== stage 1b: prepare the node and cache the verifier"
 # The node starts with a non-zero L1 data price and without a cache manager. These are
 # the same calls the deploy workflow makes before measuring, and they are what turns the
 # first-call cost (loading the wasm) into the actual verification cost.
+# Tolerate an already prepared node: the scenario may run twice on one devnode.
 cast send 0x00000000000000000000000000000000000000FF "becomeChainOwner()" \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null 2>&1 || true
 cast send 0x0000000000000000000000000000000000000070 "setL1PricePerUnit(uint256)" 0 \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null 2>&1 || true
 cast send 0x0000000000000000000000000000000000000070 "addWasmCacheManager(address)" \
   0x2F8Bd4EaB69764c105aDd7dE7CB0402557a44E6f \
-  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null
+  --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" > /dev/null 2>&1 || true
 cargo stylus cache bid "$VERIFIER" 0 --endpoint "$RPC_URL" --private-key "$PRIVATE_KEY" \
   | tee "$REPORT_DIR/cache-bid.log" | tail -3
 
@@ -118,6 +129,7 @@ echo "== stage 2: deposit 5 ETH"
 stage deposit "$(send_json "$VAULT" "deposit()" --value 5ether)"
 
 echo "== stage 3: routine payment of 0.5 ETH, two of three signers"
+VENDOR_BEFORE=$(cast balance "$VENDOR" --rpc-url "$RPC_URL")"
 deadline=$(( $(date +%s) + 432000 ))
 stage request-payment "$(send_json "$VAULT" "requestWithdrawal(address,address,uint256,uint64)" \
   "$ZERO_ASSET" "$VENDOR" 500000000000000000 "$deadline")"
@@ -181,7 +193,8 @@ echo "vendor received $vendor_balance"
 echo "large request: $large_state"
 
 [ "$balance" = "$held" ] || { echo "invariant broken: owes $balance, holds $held"; exit 1; }
-[ "$vendor_balance" = "500000000000000000" ] || { echo "vendor balance is $vendor_balance, expected 0.5 ETH"; exit 1; }
+[ "$vendor_balance" = "$((VENDOR_BEFORE + 500000000000000000))" ] \
+  || { echo "vendor got $((vendor_balance - VENDOR_BEFORE)) wei, expected 0.5 ETH"; exit 1; }
 if [ "$large_executed" = "1" ]; then
   case "$large_state" in *true*) ;; *) echo "the large withdrawal is not marked executed"; exit 1;; esac
 else

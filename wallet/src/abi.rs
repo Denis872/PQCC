@@ -35,6 +35,12 @@ pub const SIGNATURE_OFFSET: usize = HASH_OFFSET + 32;
 
 static mut BUFFER: [u8; BUFFER_LEN] = [0u8; BUFFER_LEN];
 
+/// Address of the buffer inside linear memory. The exported offsets are absolute, so a
+/// JavaScript caller can use them directly with `new Uint8Array(memory.buffer)`.
+fn base() -> u32 {
+    unsafe { addr_of_mut!(BUFFER) as u32 }
+}
+
 fn buffer() -> &'static mut [u8] {
     // Single-threaded module: the caller uses one buffer and one call at a time.
     unsafe { core::slice::from_raw_parts_mut(addr_of_mut!(BUFFER) as *mut u8, BUFFER_LEN) }
@@ -50,27 +56,27 @@ fn digest(buf: &[u8]) -> &[u8] {
 
 #[no_mangle]
 pub extern "C" fn pq_seed_offset() -> u32 {
-    SEED_OFFSET as u32
+    base() + SEED_OFFSET as u32
 }
 
 #[no_mangle]
 pub extern "C" fn pq_digest_offset() -> u32 {
-    DIGEST_OFFSET as u32
+    base() + DIGEST_OFFSET as u32
 }
 
 #[no_mangle]
 pub extern "C" fn pq_public_key_offset() -> u32 {
-    KEY_OFFSET as u32
+    base() + KEY_OFFSET as u32
 }
 
 #[no_mangle]
 pub extern "C" fn pq_key_hash_offset() -> u32 {
-    HASH_OFFSET as u32
+    base() + HASH_OFFSET as u32
 }
 
 #[no_mangle]
 pub extern "C" fn pq_signature_offset() -> u32 {
-    SIGNATURE_OFFSET as u32
+    base() + SIGNATURE_OFFSET as u32
 }
 
 /// Writes the public key into the buffer and returns its length, or a negative error.

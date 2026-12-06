@@ -120,14 +120,39 @@ jobs:
             exit 1
           fi
 
+      - name: Build the browser signer
+        working-directory: wallet
+        run: |
+          cargo build --release --target wasm32-unknown-unknown
+          cp target/wasm32-unknown-unknown/release/pqcc_wallet.wasm demo/
+
+      - name: Run the scenario with the wallet signer
+        env:
+          PRIVATE_KEY: ${{ env.DEPLOYER_KEY }}
+          SIGN_WITH: wasm
+          WALLET_SIGN: ${{ github.workspace }}/wallet/sign.mjs
+          REPORT_DIR: ${{ github.workspace }}/e2e-wallet
+        run: |
+          set -o pipefail
+          # Same scenario, signing through the browser module instead of the CLI. If this
+          # run passes, the page's code path produces signatures the vault accepts.
+          if ! bash ops/e2e/devnode.sh 2>&1 | tee scenario-wallet.log; then
+            tail -6 scenario-wallet.log | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+
       - name: Record the report in the repository
         run: |
           set -euo pipefail
           mkdir -p deployments
           cp e2e/e2e-report.json deployments/e2e-devnode.json
+          if [ -f e2e-wallet/e2e-report.json ]; then
+            cp e2e-wallet/e2e-report.json deployments/e2e-devnode-wallet.json
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add deployments/e2e-devnode.json
+          [ -f deployments/e2e-devnode-wallet.json ] && git add deployments/e2e-devnode-wallet.json
           # Nothing to record when the file did not change: a re-run of an identical
           # scenario must not fail on an empty commit.
           git diff --cached --quiet || git commit -m "chore(e2e): record the devnode scenario run"
@@ -140,6 +165,9 @@ jobs:
           name: e2e-report
           path: |
             e2e/
+            e2e-wallet/
+            scenario.log
+            scenario-wallet.log
             verifier/stylus-44/deploy-verifier.log
           if-no-files-found: warn
 

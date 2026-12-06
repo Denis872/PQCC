@@ -38,6 +38,16 @@ for (const param of [44, 65, 87]) {
   const verdict = e.pq_verify(param, keyLength, signatureLength);
   if (verdict !== 0) throw new Error(`verify failed for ${param}: ${verdict}`);
 
+  // Return codes are not enough: an offset bug once returned success while the caller read
+  // zeros. Assert the bytes the page would display.
+  const key = read(e.pq_public_key_offset(), keyLength);
+  const hash = read(e.pq_key_hash_offset(), 32);
+  const signature = read(e.pq_signature_offset(), signatureLength);
+  const allZero = (bytes) => bytes.every((byte) => byte === 0);
+  if (allZero(key)) throw new Error(`public key is empty for ${param}`);
+  if (allZero(hash)) throw new Error(`key hash is empty for ${param}`);
+  if (allZero(signature)) throw new Error(`signature is empty for ${param}`);
+
   console.log(`ML-DSA-${param}: key ${keyLength} B, signature ${signatureLength} B, verify ok`);
 }
 
