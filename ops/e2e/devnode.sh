@@ -8,11 +8,12 @@
 #   2. deposit native ETH into the vault
 #   3. pay     below the threshold, signed by two of three signers
 #   4. queue   above the threshold and prove the timelock holds it
+#   4b. advance 48 hours and execute the same request when the node supports it
 #   5. cancel  a fresh request with two of three guardian keys
 #   6. invariants: what the vault owes equals what it holds
 #
-# The Nitro devnode has no time-travel RPC, so post-timelock execution is covered by
-# contracts/test/Scenario.t.sol with vm.warp instead of by this script.
+# Nitro devnodes do not expose evm_increaseTime, so stage 4b is recorded as skipped
+# there; contracts/test/Scenario.t.sol still covers the post-timelock path with vm.warp.
 #
 # Requires: RPC_URL, PRIVATE_KEY, VERIFIER.
 set -euo pipefail
@@ -28,6 +29,7 @@ REPORT_DIR="${REPORT_DIR:-$here/../../e2e}"
 LARGE_THRESHOLD="${LARGE_THRESHOLD:-1000000000000000000}"
 VENDOR="${VENDOR:-0x0000000000000000000000000000000000000b0b}"
 TREASURY="${TREASURY:-0x000000000000000000000000000000000000a11c}"
+TIMELOCK_SECONDS=172800
 ZERO_ASSET=0x0000000000000000000000000000000000000000
 
 [ -x "$SIGNER_BIN" ] || { echo "signer binary not found: $SIGNER_BIN"; exit 1; }
@@ -142,12 +144,14 @@ if cast send "$VAULT" "executeWithdrawal(uint256,bytes[],bytes[])" "$LARGE_ID" \
 fi
 echo "timelock held as expected"
 
+large_executed=0
 if cast rpc evm_increaseTime "$TIMELOCK_SECONDS" --rpc-url "$RPC_URL" > /dev/null 2>&1 \
   && cast rpc evm_mine --rpc-url "$RPC_URL" > /dev/null 2>&1; then
   echo "== stage 4b: 48 hours later the same withdrawal executes"
   stage execute-large "$(send_json "$VAULT" "executeWithdrawal(uint256,bytes[],bytes[])" "$LARGE_ID" \
     "[$(field "$l1" public_key),$(field "$l2" public_key)]" \
     "[$(field "$l1" signature),$(field "$l2" signature)]")"
+  large_executed=1
 else
   # Nitro devnodes do not all expose time travel. The post-timelock path is then covered
   # only by the Foundry test, and saying so is better than pretending it ran.
@@ -178,7 +182,11 @@ echo "large request: $large_state"
 
 [ "$balance" = "$held" ] || { echo "invariant broken: owes $balance, holds $held"; exit 1; }
 [ "$vendor_balance" = "500000000000000000" ] || { echo "vendor balance is $vendor_balance, expected 0.5 ETH"; exit 1; }
-case "$large_state" in *true*) echo "the large withdrawal should still be pending, but is closed"; exit 1;; esac
+if [ "$large_executed" = "1" ]; then
+  case "$large_state" in *true*) ;; *) echo "the large withdrawal is not marked executed"; exit 1;; esac
+else
+  case "$large_state" in *true*) echo "the large withdrawal should still be pending, but is closed"; exit 1;; esac
+fi
 echo "invariants hold"
 
 awk -F'\t' 'BEGIN { print "[" } { printf "%s{\"stage\":\"%s\",\"ref\":\"%s\",\"gas\":\"%s\"}", (NR>1?",":""), $1, $2, $3 } END { print "]" }' "$stages" > "$REPORT_DIR/stages.json"
