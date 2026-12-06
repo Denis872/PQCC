@@ -37,6 +37,24 @@ is ~207 KB and is compiled in CI on every push.
 Still missing: the browser page itself, the QR exchange, and a demo that submits a request
 end to end. The QR frame budget is measured at week 6.
 
+## Demo
+
+```bash
+cd wallet
+cargo build --release --target wasm32-unknown-unknown
+cp target/wasm32-unknown-unknown/release/pqcc_wallet.wasm demo/
+node demo/smoke.mjs                      # same calls the page makes, no browser needed
+python -m http.server --directory demo    # open http://localhost:8000
+```
+
+The page generates a random seed in the tab, derives the public key, signs a digest and
+verifies the signature with the same routine the Stylus contract runs. Nothing leaves the
+page: there is no network call after the wasm is loaded.
+
+`demo/smoke.mjs` exists because a browser is not a test runner. It instantiates the same
+wasm under Node, signs for all three parameter sets, verifies each signature, and asserts
+that a tampered digest is rejected. CI runs it on every push.
+
 ## Risk to resolve early
 
 An ML-DSA-87 signature plus public key is about 9.6 KB in base64, which needs

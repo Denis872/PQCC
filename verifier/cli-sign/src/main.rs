@@ -1,9 +1,8 @@
-//! Signs a 32-byte digest with the ML-DSA key derived from a seed.
+//! Signs a 32-byte digest with the client wallet signer.
 //!
 //! The vault verifies a signature over a domain-separated digest with the context
-//! `"vault"`, so this binary signs exactly that: the digest bytes as the message and
-//! the same context. It exists for the end-to-end scenario, where the digest is only
-//! known after the withdrawal request is on chain.
+//! `"vault"`. This binary is a thin CLI over [`pqcc_wallet`], so the end-to-end scenario
+//! and the browser signer share one implementation instead of two that drift apart.
 //!
 //! Output is one line of JSON:
 //!
@@ -13,11 +12,7 @@
 
 use std::process::ExitCode;
 
-use pqcc_ml_dsa::{
-    public_key_from_seed, public_key_len, sign_deterministic, signature_len, MlDsa44, MlDsa65,
-    MlDsa87, MlDsaParams, CONTEXT_VAULT,
-};
-use sha3::{Digest, Keccak256};
+use pqcc_wallet::{public_key, public_key_hash, sign_digest, ParameterSet};
 
 fn main() -> ExitCode {
     let mut param = 44u16;
@@ -45,37 +40,37 @@ fn main() -> ExitCode {
         eprintln!("--digest must be 32 bytes of hex");
         return ExitCode::FAILURE;
     };
+    let Some(parameter_set) = ParameterSet::from_number(param) else {
+        eprintln!("unsupported parameter set: {param}");
+        return ExitCode::FAILURE;
+    };
 
-    match param {
-        44 => emit::<MlDsa44>(44, &seed, &digest),
-        65 => emit::<MlDsa65>(65, &seed, &digest),
-        87 => emit::<MlDsa87>(87, &seed, &digest),
-        other => {
-            eprintln!("unsupported parameter set: {other}");
-            ExitCode::FAILURE
+    let key = match public_key(&seed, parameter_set) {
+        Ok(key) => key,
+        Err(error) => {
+            eprintln!("key derivation failed: {error:?}");
+            return ExitCode::FAILURE;
         }
-    }
-}
-
-fn emit<P: MlDsaParams>(param: u16, seed: &[u8], digest: &[u8]) -> ExitCode {
-    let mut public_key = vec![0u8; public_key_len::<P>()];
-    if let Err(error) = public_key_from_seed::<P>(seed, &mut public_key) {
-        eprintln!("key derivation failed: {error}");
-        return ExitCode::FAILURE;
-    }
-
-    let mut signature = vec![0u8; signature_len::<P>()];
-    if let Err(error) = sign_deterministic::<P>(seed, digest, CONTEXT_VAULT, &mut signature) {
-        eprintln!("signing failed: {error}");
-        return ExitCode::FAILURE;
-    }
-
-    let pk_hash = Keccak256::digest(&public_key);
+    };
+    let hash = match public_key_hash(&seed, parameter_set) {
+        Ok(hash) => hash,
+        Err(error) => {
+            eprintln!("key hash failed: {error:?}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let signature = match sign_digest(&seed, &digest, parameter_set) {
+        Ok(signature) => signature,
+        Err(error) => {
+            eprintln!("signing failed: {error:?}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     println!(
         "{{\"param\":{param},\"public_key\":\"0x{}\",\"pk_hash\":\"0x{}\",\"signature\":\"0x{}\"}}",
-        hex_encode(&public_key),
-        hex_encode(&pk_hash),
+        hex_encode(&key),
+        hex_encode(&hash),
         hex_encode(&signature)
     );
     ExitCode::SUCCESS
@@ -101,39 +96,4 @@ fn hex_encode(bytes: &[u8]) -> String {
         out.push(DIGITS[(byte & 0x0f) as usize] as char);
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use pqcc_ml_dsa::verify_digest;
-
-    #[test]
-    fn produces_a_signature_the_core_accepts() {
-        let seed = [7u8; 32];
-        let digest = [9u8; 32];
-
-        let mut public_key = vec![0u8; public_key_len::<MlDsa44>()];
-        public_key_from_seed::<MlDsa44>(&seed, &mut public_key).unwrap();
-
-        let mut signature = vec![0u8; signature_len::<MlDsa44>()];
-        sign_deterministic::<MlDsa44>(&seed, &digest, CONTEXT_VAULT, &mut signature).unwrap();
-
-        verify_digest::<MlDsa44>(&public_key, &signature, &digest, CONTEXT_VAULT)
-            .expect("the signer and the verifier must agree on message and context");
-    }
-
-    #[test]
-    fn rejects_a_digest_under_another_context() {
-        let seed = [7u8; 32];
-        let digest = [9u8; 32];
-
-        let mut public_key = vec![0u8; public_key_len::<MlDsa44>()];
-        public_key_from_seed::<MlDsa44>(&seed, &mut public_key).unwrap();
-
-        let mut signature = vec![0u8; signature_len::<MlDsa44>()];
-        sign_deterministic::<MlDsa44>(&seed, &digest, CONTEXT_VAULT, &mut signature).unwrap();
-
-        assert!(verify_digest::<MlDsa44>(&public_key, &signature, &digest, b"other").is_err());
-    }
 }

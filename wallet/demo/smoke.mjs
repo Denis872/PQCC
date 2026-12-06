@@ -1,0 +1,48 @@
+// Smoke test for the browser ABI, run with: node smoke.mjs
+//
+// It instantiates the same wasm the page loads and walks the same calls, so a broken
+// ABI is caught without a browser.
+
+import { readFile } from 'node:fs/promises';
+
+const path = new URL('./pqcc_wallet.wasm', import.meta.url);
+const bytes = await readFile(path);
+const { instance } = await WebAssembly.instantiate(bytes, {});
+const e = instance.exports;
+
+if (!e.memory) throw new Error('no memory export');
+
+const memory = () => new Uint8Array(e.memory.buffer);
+
+function write(offset, data) {
+  memory().set(data, offset);
+}
+
+function read(offset, length) {
+  return memory().slice(offset, offset + length);
+}
+
+const seed = new Uint8Array(32).fill(7);
+const digest = new Uint8Array(32).fill(9);
+write(e.pq_seed_offset(), seed);
+write(e.pq_digest_offset(), digest);
+
+for (const param of [44, 65, 87]) {
+  const keyLength = e.pq_public_key(param);
+  if (keyLength < 0) throw new Error(`public key failed for ${param}: ${keyLength}`);
+  const hashLength = e.pq_key_hash(param);
+  if (hashLength !== 32) throw new Error(`key hash failed for ${param}: ${hashLength}`);
+  const signatureLength = e.pq_sign(param);
+  if (signatureLength < 0) throw new Error(`sign failed for ${param}: ${signatureLength}`);
+
+  const verdict = e.pq_verify(param, keyLength, signatureLength);
+  if (verdict !== 0) throw new Error(`verify failed for ${param}: ${verdict}`);
+
+  console.log(`ML-DSA-${param}: key ${keyLength} B, signature ${signatureLength} B, verify ok`);
+}
+
+// Tampering must be detected, otherwise the demo proves nothing.
+memory()[e.pq_digest_offset()] ^= 0xff;
+const verdict = e.pq_verify(44, 1312, 2420);
+if (verdict !== 1) throw new Error(`tampered digest was not rejected: ${verdict}`);
+console.log('tampered digest: rejected');

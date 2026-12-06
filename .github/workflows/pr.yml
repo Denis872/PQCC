@@ -132,6 +132,13 @@ jobs:
         working-directory: wallet
         run: cargo build --release --target wasm32-unknown-unknown
 
+      - name: Wallet browser ABI smoke test
+        working-directory: wallet
+        run: |
+          set -euo pipefail
+          cp target/wasm32-unknown-unknown/release/pqcc_wallet.wasm demo/
+          node demo/smoke.mjs
+
       - name: Contract ABI still exposes verify(bytes,bytes,bytes32)
         run: |
           set -euo pipefail

@@ -10,13 +10,13 @@
 //! here verifies on chain without translation.
 
 use pqcc_ml_dsa::{
-    public_key_from_seed, public_key_len, sign_deterministic, signature_len, Error, MlDsa44, MlDsa65,
-    MlDsa87, CONTEXT_VAULT, SEED_LEN,
+    public_key_from_seed, public_key_len, sign_deterministic, signature_len, verify_digest, Error,
+    MlDsa44, MlDsa65, MlDsa87, CONTEXT_VAULT, SEED_LEN,
 };
 use sha3::{Digest, Keccak256};
 
-/// Browser ABI. Compiled only for wasm, so native builds stay free of unsafe code.
-#[cfg(target_arch = "wasm32")]
+/// Browser ABI: one linear buffer, five calls. Compiled for every target so its
+/// buffer logic can be tested natively.
 pub mod abi;
 
 /// ML-DSA parameter set, as the number the vault factory uses.
@@ -130,6 +130,36 @@ pub fn sign_digest(
     })?;
 
     Ok(out)
+}
+
+/// Verifies that `signature` is valid for `digest` under `key`, with the vault context.
+///
+/// The same routine the on-chain verifier runs, exposed so the browser demo can prove the
+/// round trip without a second implementation.
+pub fn verify_signature(
+    parameter_set: ParameterSet,
+    public_key: &[u8],
+    signature: &[u8],
+    digest: &[u8],
+) -> Result<(), WalletError> {
+    if digest.len() != 32 {
+        return Err(WalletError::DigestLength);
+    }
+    let mut digest_bytes = [0u8; 32];
+    digest_bytes.copy_from_slice(digest);
+
+    match parameter_set {
+        ParameterSet::MlDsa44 => {
+            verify_digest::<MlDsa44>(public_key, signature, &digest_bytes, CONTEXT_VAULT)
+        }
+        ParameterSet::MlDsa65 => {
+            verify_digest::<MlDsa65>(public_key, signature, &digest_bytes, CONTEXT_VAULT)
+        }
+        ParameterSet::MlDsa87 => {
+            verify_digest::<MlDsa87>(public_key, signature, &digest_bytes, CONTEXT_VAULT)
+        }
+    }
+    .map_err(|_| WalletError::Signing)
 }
 
 #[cfg(test)]

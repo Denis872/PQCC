@@ -621,8 +621,7 @@ dependencies = [
 name = "pqcc-sign"
 version = "0.1.0"
 dependencies = [
- "pqcc-ml-dsa",
- "sha3 0.10.9",
+ "pqcc-wallet",
 ]
 
 [[package]]
@@ -647,6 +646,14 @@ version = "0.1.0"
 dependencies = [
  "pqcc-ml-dsa",
  "stylus-sdk",
+]
+
+[[package]]
+name = "pqcc-wallet"
+version = "0.1.0"
+dependencies = [
+ "pqcc-ml-dsa",
+ "sha3 0.10.9",
 ]
 
 [[package]]

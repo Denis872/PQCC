@@ -50,3 +50,7 @@ desktop.ini
 
 # Slither output, produced by CI
 contracts/slither-report.json
+
+# Wallet build output
+wallet/target/
+wallet/demo/pqcc_wallet.wasm

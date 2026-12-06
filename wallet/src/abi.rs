@@ -1,8 +1,9 @@
 //! Hand-rolled WASM ABI, so the signer works in a browser without a bundler.
 //!
-//! There is one linear buffer and three calls: the caller writes the seed and the digest
+//! There is one linear buffer and five calls: the caller writes the seed and the digest
 //! into known offsets, asks for a public key, a key hash or a signature, and reads the
-//! result back from another offset. No allocator, no wasm-bindgen, no serialization.
+//! result back. `pq_verify` closes the loop: it checks a signature against the digest in
+//! the same buffer, so the demo can prove the round trip in the browser.
 //!
 //! ```text
 //! const mem = new Uint8Array(instance.exports.memory.buffer);
@@ -11,22 +12,26 @@
 //! const len = instance.exports.pq_sign(44);
 //! const signature = mem.slice(instance.exports.pq_signature_offset(), instance.exports.pq_signature_offset() + len);
 //! ```
+//!
+//! The module is single-threaded and stateless between calls: the caller writes the buffer,
+//! makes one call, reads the result. That is why a `static mut` buffer is acceptable here
+//! and why the unsafe blocks are as small as they can be.
 
-use super::{public_key, public_key_hash, sign_digest, ParameterSet};
+use super::{public_key, public_key_hash, sign_digest, verify_signature, ParameterSet};
 use core::ptr::addr_of_mut;
 
 const BUFFER_LEN: usize = 16_384;
 
 /// Seed goes here.
-const SEED_OFFSET: usize = 0;
+pub const SEED_OFFSET: usize = 0;
 /// Digest goes here.
-const DIGEST_OFFSET: usize = 32;
+pub const DIGEST_OFFSET: usize = 32;
 /// Public key is written here.
-const KEY_OFFSET: usize = 64;
+pub const KEY_OFFSET: usize = 64;
 /// Key hash is written here.
-const HASH_OFFSET: usize = KEY_OFFSET + 2_592;
+pub const HASH_OFFSET: usize = KEY_OFFSET + 2_592;
 /// Signature is written here.
-const SIGNATURE_OFFSET: usize = HASH_OFFSET + 32;
+pub const SIGNATURE_OFFSET: usize = HASH_OFFSET + 32;
 
 static mut BUFFER: [u8; BUFFER_LEN] = [0u8; BUFFER_LEN];
 
@@ -111,4 +116,77 @@ pub extern "C" fn pq_sign(parameter_set: u32) -> i32 {
     };
     buf[SIGNATURE_OFFSET..SIGNATURE_OFFSET + signature.len()].copy_from_slice(&signature);
     signature.len() as i32
+}
+
+/// Verifies the key and signature in the buffer against the digest in the buffer.
+/// Returns 0 when valid, 1 when not, and a negative number on bad input.
+#[no_mangle]
+pub extern "C" fn pq_verify(parameter_set: u32, key_len: u32, signature_len: u32) -> i32 {
+    let Some(set) = ParameterSet::from_number(parameter_set as u16) else {
+        return -1;
+    };
+    let key_len = key_len as usize;
+    let signature_len = signature_len as usize;
+    if key_len > 2_592 || signature_len > 4_627 {
+        return -1;
+    }
+
+    let buf = buffer();
+    let key = &buf[KEY_OFFSET..KEY_OFFSET + key_len];
+    let signature = &buf[SIGNATURE_OFFSET..SIGNATURE_OFFSET + signature_len];
+
+    match verify_signature(set, key, signature, digest(buf)) {
+        Ok(()) => 0,
+        Err(_) => 1,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prepare(seed_bytes: [u8; 32], digest_bytes: [u8; 32]) -> &'static mut [u8] {
+        let buf = buffer();
+        buf[SEED_OFFSET..SEED_OFFSET + 32].copy_from_slice(&seed_bytes);
+        buf[DIGEST_OFFSET..DIGEST_OFFSET + 32].copy_from_slice(&digest_bytes);
+        buf
+    }
+
+    #[test]
+    fn sign_then_verify_round_trips() {
+        prepare([7u8; 32], [9u8; 32]);
+        let key_len = pq_public_key(44);
+        let signature_len = pq_sign(44);
+        assert!(key_len > 0 && signature_len > 0);
+        assert_eq!(pq_verify(44, key_len as u32, signature_len as u32), 0);
+    }
+
+    #[test]
+    fn tampering_with_the_digest_fails_verification() {
+        prepare([7u8; 32], [9u8; 32]);
+        let key_len = pq_public_key(44) as u32;
+        let signature_len = pq_sign(44) as u32;
+
+        let buf = buffer();
+        buf[DIGEST_OFFSET] ^= 0xff;
+
+        assert_eq!(pq_verify(44, key_len, signature_len), 1);
+    }
+
+    #[test]
+    fn key_hash_is_written() {
+        prepare([7u8; 32], [9u8; 32]);
+        assert_eq!(pq_key_hash(44), 32);
+        let buf = buffer();
+        let expected = public_key_hash(&[7u8; 32], ParameterSet::MlDsa44).unwrap();
+        assert_eq!(&buf[HASH_OFFSET..HASH_OFFSET + 32], &expected[..]);
+    }
+
+    #[test]
+    fn unknown_parameter_set_is_rejected() {
+        prepare([7u8; 32], [9u8; 32]);
+        assert_eq!(pq_public_key(99), -1);
+        assert_eq!(pq_sign(99), -1);
+        assert_eq!(pq_verify(99, 0, 0), -1);
+    }
 }

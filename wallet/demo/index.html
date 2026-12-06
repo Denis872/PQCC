@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PQCC signer</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 15px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+         background: #0b0d10; color: #d7dde5; }
+  main { max-width: 780px; margin: 0 auto; padding: 40px 20px 80px; }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  p.lead { color: #8b98a9; margin: 0 0 28px; }
+  fieldset { border: 1px solid #222a35; border-radius: 10px; padding: 18px; margin: 0 0 18px; }
+  legend { padding: 0 8px; color: #8b98a9; }
+  label { display: block; color: #8b98a9; font-size: 13px; margin: 12px 0 6px; }
+  input, select, button { font: inherit; }
+  input, select { width: 100%; box-sizing: border-box; padding: 9px 10px; border-radius: 8px;
+                  border: 1px solid #26303d; background: #0f1318; color: #e6edf5; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  button { padding: 9px 16px; border-radius: 8px; border: 1px solid #2f6feb; background: #1b3a6b;
+           color: #cfe0ff; cursor: pointer; }
+  button.secondary { border-color: #2a3441; background: #141a21; color: #9fb0c3; }
+  button:disabled { opacity: .45; cursor: default; }
+  pre { margin: 8px 0 0; padding: 10px; background: #0f1318; border: 1px solid #1d242e;
+        border-radius: 8px; white-space: pre-wrap; word-break: break-all; font-size: 12.5px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 13px; }
+  .ok { background: #10361f; color: #6ee7a0; border: 1px solid #1f6b3c; }
+  .bad { background: #3a1414; color: #f3a1a1; border: 1px solid #6b1f1f; }
+  .meta { color: #6c7a8c; font-size: 12.5px; margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>PQCC signer</h1>
+  <p class="lead">ML-DSA keys stay in this tab. Nothing is sent anywhere: the seed is used
+    locally and never stored.</p>
+
+  <fieldset>
+    <legend>key</legend>
+    <label for="param">parameter set</label>
+    <select id="param">
+      <option value="44">ML-DSA-44 (1 312 B key, 2 420 B signature)</option>
+      <option value="65">ML-DSA-65 (1 952 B key, 3 309 B signature)</option>
+      <option value="87">ML-DSA-87 (2 592 B key, 4 627 B signature)</option>
+    </select>
+    <label for="seed">seed (32 bytes, hex)</label>
+    <input id="seed" spellcheck="false" autocomplete="off">
+    <div class="row">
+      <button id="random">random seed</button>
+      <button id="derive" class="secondary">derive public key</button>
+    </div>
+    <label>public key</label>
+    <pre id="pk">—</pre>
+    <label>pk_hash — this is what the vault stores</label>
+    <pre id="hash">—</pre>
+  </fieldset>
+
+  <fieldset>
+    <legend>signature</legend>
+    <label for="digest">digest (32 bytes, hex) — the vault produces it from the request</label>
+    <input id="digest" spellcheck="false" autocomplete="off">
+    <div class="row">
+      <button id="random-digest" class="secondary">random digest</button>
+      <button id="sign">sign digest</button>
+      <button id="verify" class="secondary">verify</button>
+    </div>
+    <label>result</label>
+    <pre id="result">—</pre>
+    <div class="meta" id="status"></div>
+  </fieldset>
+
+  <p class="meta">The verification here is the same routine the Stylus contract runs, compiled
+    into the same wasm. A signature that shows valid here is valid on chain.</p>
+</main>
+
+<script>
+const W = {
+  seed: 0, digest: 0, pk: 0, hash: 0, sig: 0
+};
+
+let wasm = null;
+
+function hexToBytes(hex) {
+  const clean = hex.replace(/^0x/, '').trim();
+  if (clean.length !== 64) throw new Error('expected 32 bytes of hex');
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  if (out.some(Number.isNaN)) throw new Error('expected 32 bytes of hex');
+  return out;
+}
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function memory() {
+  return new Uint8Array(wasm.exports.memory.buffer);
+}
+
+function randomHex() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
+async function load() {
+  const url = 'pqcc_wallet.wasm';
+  const instance = await WebAssembly.instantiateStreaming(fetch(url), {}).catch(async (error) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('cannot load ' + url + ': ' + error.message);
+    return WebAssembly.instantiate(await response.arrayBuffer(), {});
+  });
+  wasm = instance.instance;
+  W.seed = wasm.exports.pq_seed_offset();
+  W.digest = wasm.exports.pq_digest_offset();
+  W.pk = wasm.exports.pq_public_key_offset();
+  W.hash = wasm.exports.pq_key_hash_offset();
+  W.sig = wasm.exports.pq_signature_offset();
+  document.getElementById('status').textContent = 'wasm loaded';
+  setEnabled(true);
+}
+
+function setEnabled(enabled) {
+  for (const id of ['random', 'derive', 'random-digest', 'sign', 'verify']) {
+    document.getElementById(id).disabled = !enabled;
+  }
+}
+
+function readSeed() {
+  const bytes = hexToBytes(document.getElementById('seed').value);
+  memory().set(bytes, W.seed);
+  return bytes;
+}
+
+function readDigest() {
+  const bytes = hexToBytes(document.getElementById('digest').value);
+  memory().set(bytes, W.digest);
+  return bytes;
+}
+
+function derive() {
+  try {
+    const param = Number(document.getElementById('param').value);
+    readSeed();
+    const keyLength = wasm.exports.pq_public_key(param);
+    if (keyLength < 0) throw new Error('key derivation failed: ' + keyLength);
+    const hashLength = wasm.exports.pq_key_hash(param);
+    if (hashLength < 0) throw new Error('key hash failed: ' + hashLength);
+
+    const mem = memory();
+    const key = mem.slice(W.pk, W.pk + keyLength);
+    const hash = mem.slice(W.hash, W.hash + 32);
+    document.getElementById('pk').textContent = '0x' + bytesToHex(key);
+    document.getElementById('hash').textContent = '0x' + bytesToHex(hash);
+    document.getElementById('status').textContent =
+      keyLength + ' byte key, ' + (param === 44 ? 2420 : param === 65 ? 3309 : 4627) + ' byte signature';
+    document.getElementById('result').textContent = '—';
+  } catch (error) {
+    document.getElementById('status').textContent = error.message;
+  }
+}
+
+function sign() {
+  try {
+    const param = Number(document.getElementById('param').value);
+    readSeed();
+    readDigest();
+    const length = wasm.exports.pq_sign(param);
+    if (length < 0) throw new Error('signing failed: ' + length);
+    const signature = memory().slice(W.sig, W.sig + length);
+    document.getElementById('result').textContent = '0x' + bytesToHex(signature);
+    document.getElementById('status').textContent = length + ' byte signature, deterministic';
+  } catch (error) {
+    document.getElementById('status').textContent = error.message;
+  }
+}
+
+function verify() {
+  try {
+    const param = Number(document.getElementById('param').value);
+    derive();
+    const result = wasm.exports.pq_verify(param, wasm.exports.pq_public_key(param), wasm.exports.pq_sign(param));
+    const badge = result === 0
+      ? '<span class="badge ok">valid</span>'
+      : '<span class="badge bad">not valid</span>';
+    document.getElementById('status').innerHTML = badge;
+  } catch (error) {
+    document.getElementById('status').textContent = error.message;
+  }
+}
+
+document.getElementById('seed').value = randomHex();
+document.getElementById('digest').value = randomHex();
+document.getElementById('random').onclick = () => {
+  document.getElementById('seed').value = randomHex();
+  derive();
+};
+document.getElementById('random-digest').onclick = () => {
+  document.getElementById('digest').value = randomHex();
+};
+document.getElementById('derive').onclick = derive;
+document.getElementById('sign').onclick = sign;
+document.getElementById('verify').onclick = verify;
+document.getElementById('param').onchange = () => { derive(); };
+
+setEnabled(false);
+load().catch((error) => {
+  document.getElementById('status').textContent = error.message +
+    ' — build with: cargo build --release --target wasm32-unknown-unknown && cp target/wasm32-unknown-unknown/release/pqcc_wallet.wasm demo/';
+});
+</script>
+</body>
+</html>
