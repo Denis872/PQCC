@@ -124,6 +124,14 @@ jobs:
       - name: Tests with signing enabled
         run: cargo test -p pqcc-ml-dsa --features sign
 
+      - name: Wallet signer tests
+        working-directory: wallet
+        run: cargo test
+
+      - name: Wallet builds for the browser
+        working-directory: wallet
+        run: cargo build --release --target wasm32-unknown-unknown
+
       - name: Contract ABI still exposes verify(bytes,bytes,bytes32)
         run: |
           set -euo pipefail

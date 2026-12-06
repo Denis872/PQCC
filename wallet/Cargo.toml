@@ -1,0 +1,16 @@
+[package]
+name = "pqcc-wallet"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Client-side ML-DSA signer: seed to keys, digest to signature"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pqcc-ml-dsa = { path = "../verifier/core", features = ["sign"] }
+sha3 = "0.10"
+
+[dev-dependencies]
+hex = "0.4"
