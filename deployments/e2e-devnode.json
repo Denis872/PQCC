@@ -5,28 +5,28 @@
   "stages": [
     {
       "stage": "deploy",
-      "ref": "0xad84c0f174e21aa4ea8dc0c78aba5925b8344f691993262240ad71303df6e30f",
+      "ref": "0x1852e83a723e2a3feae8540dd8b065b2310f234a3aa95eb5ca641d52d4d8310d",
       "gas": ""
     },
     {
       "stage": "deposit",
-      "ref": "0x9af6a013cbf072d408b388ccd711e7aab5ba7a4800e18e67ac06b3f0124abd6e",
-      "gas": "45231"
+      "ref": "0x6cb6034b93fea0ca16f71de8c2fb3c191aa7b4f9496a46a932c7fd4153d7e8f3",
+      "gas": "45487"
     },
     {
       "stage": "request-payment",
-      "ref": "0xf3b8205d770e9ad6b86b8624ace860659c67e63ec7bc41a6fed23a1a61008495",
-      "gas": "125760"
+      "ref": "0xc03be9b05e57adc5fd4035a7514893f4da6a452bbfb337b3e9c08634d6a83a4d",
+      "gas": "151513"
     },
     {
       "stage": "execute-payment",
-      "ref": "0xe65f769627877d55f3ed4a3949c89b68649c6be617fdd3650c14f2a05e995739",
-      "gas": "800999"
+      "ref": "0x845a7bd26d4da3ed04f52817b59bf00a23eedc54291b141c266bcaf7f4d95b33",
+      "gas": "804096"
     },
     {
       "stage": "request-large",
-      "ref": "0x5bcd4e8dddfe454604cf3d2835919bf771c7eb03ca652750d465e2cef65c1855",
-      "gas": "128627"
+      "ref": "0xd43ee687feb8597e4f39602d2c6d7dca75a0bc3033f9bd981f7d09736337ff3f",
+      "gas": "154380"
     },
     {
       "stage": "execute-large",
@@ -35,13 +35,23 @@
     },
     {
       "stage": "request-cancelled",
-      "ref": "0x17d66d0bf1089732d04ceffebaeeda9e4da862059986d43b20aacf6b0a8497b8",
-      "gas": "128560"
+      "ref": "0xafcc2d8b0eebafd4de904d97097c8c280096e89cb833c72f94428497fb78af59",
+      "gas": "154313"
     },
     {
       "stage": "cancel",
-      "ref": "0x8fd87e9486f05f5530e67f1dea3e9f28c2c364e40b8f4eabe07881c5bfa4d40d",
-      "gas": "749107"
+      "ref": "0xabdfc1148d213c2eba5a10f167b069c3b5c9a611ec69be7852d025a3c9771e5b",
+      "gas": "778377"
+    },
+    {
+      "stage": "recovery-init",
+      "ref": "0x72937829d635ca20c7ae63eff3d66cd1cee359bde54124a21983f16408ed7fdc",
+      "gas": "816172"
+    },
+    {
+      "stage": "recovery-veto",
+      "ref": "0x730b0bc23d21b45c735573e64025838c0bbffdf7f1c1c2f810264b1d6c62c82e",
+      "gas": "390795"
     }
   ]
 }

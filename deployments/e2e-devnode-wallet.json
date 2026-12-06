@@ -1,0 +1,57 @@
+{
+  "vault": "0xa39ffa43eba037d67a0f4fe91956038aba0ca386",
+  "verifier": "0xda52b25ddb0e3b9cc393b0690ac62245ac772527",
+  "rpc": "http://localhost:8547",
+  "stages": [
+    {
+      "stage": "deploy",
+      "ref": "0x245abfea105a679c9432bc71c55620270d1ff072dd2a37843655b7944d64eede",
+      "gas": ""
+    },
+    {
+      "stage": "deposit",
+      "ref": "0x20900708d12dbe9ec24e9f38ca40a1ee8add964a5415ad3bfab68acc81a90f86",
+      "gas": "45487"
+    },
+    {
+      "stage": "request-payment",
+      "ref": "0xd6f32828652e680413537b9b7e0abdf700b1be71e3cf8521e8d98f4e2741a94e",
+      "gas": "151513"
+    },
+    {
+      "stage": "execute-payment",
+      "ref": "0xa727cf2cd484167feb9d0367e9246e115502aaa4c12fe3e5cc4fc7035cc2dc8e",
+      "gas": "779263"
+    },
+    {
+      "stage": "request-large",
+      "ref": "0x76f1e44474cb19ff98785517d488126dc6a12d53afed3f3ddd84c40be25c918d",
+      "gas": "154380"
+    },
+    {
+      "stage": "execute-large",
+      "ref": "skipped: no time travel",
+      "gas": ""
+    },
+    {
+      "stage": "request-cancelled",
+      "ref": "0x5a54bf104a9146f758629a47059ef76f5c566e219fcf5b432e605c6febc9f7fc",
+      "gas": "154313"
+    },
+    {
+      "stage": "cancel",
+      "ref": "0x0ae85526e5607b507194045686258b881e6257a41c63c00692042d719ae20aed",
+      "gas": "778646"
+    },
+    {
+      "stage": "recovery-init",
+      "ref": "0xb492295b4426810c7923806fd1ef8953ef34b18963666dc1852c3a3f109ad038",
+      "gas": "816436"
+    },
+    {
+      "stage": "recovery-veto",
+      "ref": "0x9cb93469ab6907ecfe5f3d41738c64b543f4f5de9cbe80500e9d830d40558467",
+      "gas": "390584"
+    }
+  ]
+}
