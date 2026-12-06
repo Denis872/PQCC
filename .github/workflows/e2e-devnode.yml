@@ -12,6 +12,7 @@ on:
       - "contracts/**"
       - "ops/e2e/**"
       - "verifier/**"
+      - "wallet/**"
       - ".github/workflows/e2e-devnode.yml"
 
 permissions:
