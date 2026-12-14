@@ -1,0 +1,304 @@
+# HANDOVER — состояние проекта и следующие шаги
+
+**Обновлено:** 14 декабря 2026
+**Для:** следующей модели или разработчика, который продолжает работу
+**Сначала прочитать:** этот файл, [GOAL.md](GOAL.md), [docs/dev-plan.md](docs/dev-plan.md) §5,
+[docs/adr/0006-vault-architecture.md](docs/adr/0006-vault-architecture.md),
+[docs/reports/e2e.md](docs/reports/e2e.md).
+
+---
+
+## 0. Коротко
+
+- **Продукт:** некастодиальное постквантовое хранилище на Arbitrum One. Вывод
+  разрешает только кворум подписей ML-DSA (FIPS 204), проверяемых Stylus-контрактом
+  на Rust. Ключи у клиента, у команды нет административного доступа.
+- **Сейчас:** Phase 0 в работе. Ядро v1 работает end-to-end на Nitro devnode:
+  три верификатора, vault с лимитами и guardian recovery, WASM-подписант, e2e.
+- **Оценка:** v1 engineering — около **70–75%**, Phase 0 / Gate 0 — около **40%**,
+  публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
+  [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
+- **Главный блокер:** не код, а **два аудита**, **три LOI** и заблокированный
+  Sepolia-деплой (пауза Stylus-активаций).
+- **Следующие шаги по коду:** 5.2 ERC-1271 + Safe, 6.2 инварианты, 5.3 `PqFee`,
+  затем 6.3/6.5 fuzz и liboqs; UI/QR идут параллельно.
+
+## 1. Границы, которые нельзя нарушать
+
+- **PQCC защищает авторизацию, а не расчёт.** Квантовая стойкость Ethereum,
+  Arbitrum, моста и секвенсора вне периметра. Это написано в публичных документах
+  и на лендинге; не переформулировать в маркетинге.
+- **Нет владельца, pause, proxy, upgrade, delegatecall, selfdestruct.** Исправление
+  ошибки — только новое хранилище; старые живут.
+- **Нет токена, пресейла, airdrop, доходности, кастодиального хранения.**
+  Монетизация — только комиссия за хранение по [ADR-0009](docs/adr/0009-fee-model.md).
+- **Гардианы не двигают средства.** Они могут отменять заявки и инициировать
+  recovery; вывод всегда требует ML-DSA-кворума.
+- **Решения фиксируются в реестре и ADR**, а не только в чате. Новое необратимое
+  решение — новый ADR по шаблону. «Рекомендация» в реестре не перезаписывается.
+
+## 2. Состояние на 14 декабря 2026
+
+На 14 декабря 2026 (момент составления) `main` = `7bf0b51`;
+актуальный коммит смотри в `git log`. Последний известный зелёный e2e:
+[run #19](https://github.com/Denis872/PQCC/actions/runs/47695861637) —
+CLI-подписант и WASM-подписант, реальный Stylus-верификатор.
+
+| Слой | Что уже есть | Чего ещё нет |
+|---|---|---|
+| Верификатор | ML-DSA-44/65/87 на общем Rust-ядре, три Stylus-крейта, KAT/ACVP, размер 15 763 / 16 282 / 16 428 Б, газ 373 571 / 559 011 / 856 210 на devnode | Sepolia-деплой и формальный перезамер; fuzz; diff против liboqs |
+| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`; депозиты ETH/ERC-20, вывод 2/3, timelock, гардианы, лимиты, recovery | ERC-1271/Safe, `PqFee`, инвариант-тесты, fork-тесты |
+| Кошелёк | Rust/WASM-ядро подписанта, ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM | браузерная страница vault, QR, сбор подписей |
+| E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи | исполнение после timelock на цепи (Nitro не умеет двигать время) |
+| CI | `pr.yml`, `security.yml`, `e2e-devnode.yml`, `deploy-sepolia.yml`; `cargo-stylus` кэшируется | gas snapshot gate, freeze/SBOM, мониторинг |
+| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v0.1, отчёты `week-1` и `e2e` | threat model v3, внутреннее ревью, audit package |
+| Gate 0 | 3 критерия из 6: размер, газ, стоимость вывода (на devnode) | Sepolia, два аудита, три LOI |
+
+**Числа, на которые можно ссылаться:**
+
+- `forge test`: **59 тестов** (16 policy + 27 vault + 15 recovery + 1 scenario).
+- E2E, run #18/#19: исполнение платежа 804 096 газа, отмена 778 377,
+  `recovery-init` 816 172, `recovery-veto` 390 795; из них 373 571 — проверка
+  ML-DSA-44, остальное — состояние хранилища. До прогрева кэша было 62.2M/62.1M.
+- `PqVault` runtime 8 192 Б, initcode 12 885 Б; `PqVaultFactory` 14 336 Б;
+  лимит 24 576 Б соблюдён.
+- `cargo-stylus` в CI кэшируется; e2e run #19 занял 1 мин 48 с вместо 5:42.
+
+## 3. Что реализовано и как это устроено
+
+### 3.1 Контракты
+
+- **`PqVault.Config`** — struct с полями `signers`, `threshold`, `guardians`,
+  `guardianThreshold`, `assets`, `largeThresholds`, `txLimits`, `dailyLimits`,
+  `monthlyLimits`. Конструктор: `constructor(address verifier_, Config memory config_)`.
+  Struct понадобился, потому что десять плоских аргументов ломали сборку фабрики
+  (Yul stack too deep).
+- **Конструктор создаёт `PqPolicy`** через `new PqPolicy(address(this), assets,
+  txLimits, dailyLimits, monthlyLimits)`; адрес политики immutable и доступен
+  через `vault.policy()`.
+- **`requestWithdrawal`** вызывает `policy.reserve(asset, amount)` до создания
+  заявки. **`cancelWithdrawal`** после кворума гардианов помечает заявку
+  отменённой и вызывает `policy.release(asset, amount)`. Исполнение бюджет не
+  возвращает.
+- **`PqVaultFactory.createVault(uint8 parameterSet, bytes32 salt, PqVault.Config
+  calldata config)`** — CREATE2, три закреплённых верификатора.
+- **Recovery:** `initiateRecovery(newSigners, newThreshold, guardianPks,
+  guardianSigs)`, `vetoRecovery(id, publicKey, signature)`,
+  `executeRecovery(id, newSigners)`. Гардианы 2/3 предлагают набор, задержка
+  7 дней (`RECOVERY_TIMELOCK`), любой **текущий** подписант может наложить вето
+  одной подписью, исполнение permissionless и сверяет набор по хешу.
+  `threshold` теперь storage-переменная, а не immutable. Домены:
+  `DOMAIN_RECOVERY`, `DOMAIN_RECOVERY_VETO`.
+- **Policy:** лимиты на транзакцию, 24 часа и 30 дней, по активам, immutable;
+  окна — фиксированные bucket'ы, не rolling. Конструктор требует ненулевые
+  лимиты, `txLimit * 2 <= dailyLimit`, `dailyLimit <= monthlyLimit`.
+- **Тесты:** `contracts/test/PqVault.t.sol` (27),
+  `contracts/test/PqRecovery.t.sol` (15), `contracts/test/PqPolicy.t.sol` (16),
+  `contracts/test/Scenario.t.sol` (1 сквозной сценарий с veto и успешным recovery).
+
+**Известное ограничение policy, которое стоит пересмотреть до аудита:**
+`PqPolicy.release` вычитает из *текущего* bucket'а и насыщается нулём. Если окно
+успело прокрутиться, отмена старой заявки может уменьшить счётчик нового окна.
+Тесты покрывают только насыщение нулём; корректный вариант — хранить в заявке
+start обоих bucket'ов и передавать их в `release` (или явно принять ограничение
+и задокументировать). Не менять интерфейс вслепую: это затронет `PqVault` и
+тесты.
+
+### 3.2 Верификатор и кошелёк
+
+- `verifier/core` — no_std-ядро; `stylus-44/65/87` — три immutable-контракта;
+  `cli-bench` и `cli-sign` — замеры и подписи.
+- `wallet/src` — WASM-подписант; `wallet/sign.mjs` — Node-обёртка для e2e;
+  `wallet/demo` — только подпись/проверка digest. **Браузерной страницы vault,
+  депозита, заявок и QR ещё нет**; это подтверждает [wallet/README.md](wallet/README.md).
+- `site/` — статический лендинг, не UI приложения.
+
+### 3.3 E2E
+
+`ops/e2e/devnode.sh` на Nitro devnode:
+
+- stage 1b: `becomeChainOwner()`, `setL1PricePerUnit(0)`, регистрация
+  cache manager, `cargo stylus cache bid` на верификатор;
+- stage 4b: пытается `evm_increaseTime`/`evm_mine`; Nitro их не поддерживает,
+  поэтому записывается `skipped: no time travel`, а путь после `vm.warp`
+  покрывает Foundry-сценарий;
+- stage 5b: реальный recovery-init и owner veto через настоящий верификатор;
+- деплой vault идёт с `--gas-limit 100000000`: на devnode L1 base fee 50 gwei
+  против 0.1 gwei L2, и 6.6–14 КБ initcode требует десятков миллионов газа
+  poster-cost. **Не снижать лимит до 8M** — это уже ломало сценарий.
+
+## 4. Что осталось — в порядке приоритета
+
+### 4.1 До аудита (P0)
+
+| # | Задача | DoD и подсказки |
+|---|---|---|
+| 5.2 | **ERC-1271 + Safe** | `isValidSignature(bytes32,bytes)` с отдельным доменом (см. ADR-0006 §6), проверка того же кворума тем же верификатором; тест с Safe. Сейчас функции нет. |
+| 6.2 | **Инвариант-тесты** | `contracts/test/invariant/` пуст. Нужны handler'ы и инварианты: `sum(balances) == token.balanceOf(vault)`, нет вывода без кворума, timelock не обходится, nonce монотонен, выполненные/отменённые заявки не повторяются, recovery не двигает средства. Цель — ≥10⁶ вызовов без провала. |
+| 5.3 | **`PqFee`** | Механизм уже описан в [ADR-0009](docs/adr/0009-fee-model.md): pro-rata `balance × rate × elapsed / year`, списание при выводе, ставка 0–25 bps и получатель immutable, комиссия никогда не блокирует вывод. Нужны тесты: 10 bps за год = 0.1% ±1 wei; пустой баланс не ревертит; `feeRateBps > 25` отклоняется. Ставка и получатель ещё не выбраны. |
+| 6.3 | **Fuzz верификатора** | Мусорные `pk`/`sig`, граничные длины; только `false`, без паник. `cargo-fuzz`/proptest; отдельного таргета сейчас нет. |
+| 6.5 | **Diff против liboqs** | ≥10⁶ входов, 0 расхождений; сейчас не реализовано. |
+| 7.1 | **Внутреннее security-ревью** | Отчёт по контрактам и верификатору; находки в трекер. |
+| 7.2 | **Threat model v3** | Сейчас [docs/threat-model.md](docs/threat-model.md) v0.1. Добавить гардианов, USDC-блэклист, паузу Stylus, reorg, саботаж вывода; подпись security. |
+| 7.4 | **Gas snapshot в CI** | Снапшот-файл и падение PR при регрессии >5%; сейчас замеры есть в deploy-workflow, гейта нет. |
+| 7.3 | **Оптимизация газа** | Цель −10% к газу вывода; делать после снапшота. |
+
+### 4.2 Продукт (P1)
+
+| # | Задача | DoD и подсказки |
+|---|---|---|
+| 5.4 | **UI кошелька** | Депозит, список заявок, сбор подписей; демо на Sepolia. Сейчас есть только лендинг и demo подписи/проверки. |
+| 6.4 | **Air-gapped QR** | Измерить число кадров и время для ML-DSA-44 и 87; QR-обмен ещё не реализован. Если неудобно — зафиксировать fallback на съёмный носитель. |
+| — | **Fork-тесты** | `contracts/test/fork/` пуст; нужны реальные USDC/ARB: блэклист, поведение ERC-20. |
+
+### 4.3 Gate 0, аудит и запуск
+
+| # | Задача | Статус |
+|---|---|---|
+| 2.1 | Деплой трёх верификаторов на Sepolia и формальный перезамер | **Заблокировано** паузой Stylus-активаций. Перед деплоем проверить сеть; devnode-числа — временные. |
+| 8.4 | **Три LOI** | 0/3; без них аудит не оплачивается. Критический путь. |
+| 8.3 | **Два аудита + контест** | 0/2; RFP ещё не запущен; очередь Stylus-аудиторов 2–4 недели. |
+| 8.1 | Freeze: тег `v1.0.0-rc1`, reproducible build, SBOM, хеши | Не начато; workflow `freeze.yml` пока отсутствует. |
+| 8.2 | Audit package | Не начато. |
+| 8.5 | Страница границ защиты | Лендинг уже содержит юридическую рамку; отдельная страница не сделана. |
+| 9.2 | Мониторинг, алерты, TVL-дашборд | `ops/monitoring/` пуст. |
+| 9.3 | Runbook и дежурство | `ops/runbooks/` пуст. |
+| 9.4 | Deploy multisig и процедура ключей | Не сделано. |
+| 12.x | Arbitrum One deploy, верификация кода, лимиты, Gate 0 review | Не начато. |
+
+### 4.4 Phase 2 (после запуска)
+
+M-of-N v2 (3/5, 4/7), policy engine (allowlist получателей, лимиты по
+контрагентам, календарные окна), дальнейшие интеграции. Не начинать до Gate 1.
+
+## 5. Открытые решения владельца
+
+Из [docs/dev-plan.md](docs/dev-plan.md) §14; без них 5.3 и запуск стоят:
+
+| # | Вопрос | Варианты |
+|---|---|---|
+| 1 | Ставка комиссии | 0.05% / 0.1% / подписка $500–2000/мес |
+| 2 | Кто гардианы | юрфирма / кастодиан / партнёр-фонд |
+| 3 | Получатель комиссии | юрлицо / multisig |
+| 4 | Юрисдикция | Швейцария / Эстония |
+| 5 | Allowlist получателей в v1 | да / нет |
+| 6 | Деплой-ключи | hardware multisig / сервис |
+| 7 | Старт | 8 декабря / 12 января |
+| 8 | Бюджет аудита | утверждён / по факту LOI |
+| 9 | Домен и почта | pqcc.xyz / другой |
+| 10 | Суточный лимит вывода на старте | $100k/сутки / другой |
+
+ADR-0009 фиксирует механизм комиссии, но **не** выбирает ставку и получателя.
+W-06 в реестре остаётся в работе.
+
+## 6. Как проверять
+
+```powershell
+# Контракты (Windows/Linux, Foundry)
+cd contracts
+forge test                 # 59 тестов
+forge fmt --check
+forge build --sizes
+
+# Верификатор (Linux предпочтительно; на Windows cargo-stylus не собирается)
+cd verifier
+cargo test
+cargo build --release --lib -p pqcc-verifier-44 --target wasm32-unknown-unknown
+cargo build --release -p pqcc-sign
+
+# Кошелёк
+cd wallet
+cargo build --release --target wasm32-unknown-unknown
+node demo/smoke.mjs
+node sign.mjs --param 44 --seed <seed> --digest <digest>
+```
+
+- Полный e2e — [.github/workflows/e2e-devnode.yml](.github/workflows/e2e-devnode.yml);
+  ему нужны Linux, Docker, Nitro-образ и `cargo-stylus@0.10.10`. Локально на этой
+  машине Docker Desktop Linux engine не поднимается (WSL недоступен), поэтому
+  полный прогон идёт в CI, а контрактные тесты — локально.
+- CI: `pr.yml` (fmt, clippy, Rust/Solidity тесты, проверки доков),
+  `security.yml` (gitleaks, статический анализ контрактов),
+  `e2e-devnode.yml` (два сценария: CLI и WASM), `deploy-sepolia.yml` (ручной).
+- `cargo-stylus` кэшируется под ключом `cargo-stylus-0.10.10-${{ runner.os }}`;
+  `taiki-e/install-action` этот пакет не поддерживает и собирает его из исходников
+  на каждом прогоне — не возвращать его.
+
+## 7. Подводные камни
+
+1. **Foundry `vm.warp`:** `block.timestamp` считается константой в транзакции.
+   Второй `vm.warp(block.timestamp + ...)` не двигает время; использовать
+   `vm.warp(vm.getBlockTimestamp() + ...)`. Из-за этого когда-то «падало» месячное
+   окно policy, хотя контракт был корректен.
+2. **`cast call` без return-типа** печатает raw hex. Для структур указывать тип:
+   `getRecovery(uint256)((bytes32,uint8,uint64,bool,bool))`,
+   `getRequest(uint256)((address,address,uint256,uint256,uint64,uint64,bool,bool))`.
+3. **`cast send --create`:** все опции должны идти **до** `--create` — это
+   clap-подкоманда. `--json` при ошибке пишет JSON в stdout; скрипт должен
+   печатать его, а не проглатывать.
+4. **Nitro devnode не умеет `evm_increaseTime`/`evm_mine`.** Stage 4b пишет
+   `skipped: no time travel`; не убирать эту запись и не считать путь после
+   timelock покрытым на цепи. Foundry-сценарий покрывает его через `vm.warp`.
+5. **Конструктор `PqVault` принимает `(address, Config)`.** Изменение Config
+   затронет 22+ vault-теста, фабрику, сценарий и e2e (там tuple в
+   `cast abi-encode`). Не менять порядок полей без обновления всех вызовов.
+6. **`PqPolicy.release` и прокрутка окна** — см. §3.1; это открытый вопрос для
+   ревью, а не «уже исправлено».
+7. **Sepolia Stylus:** активации были приостановлены (сентинел 2⁶⁴−1). Перед
+   деплоем проверить; Gate 0 требует Sepolia, devnode-числа — промежуточные.
+8. **gitleaks:** публичный ключ devnode-аккаунта в workflow может срабатывать
+   как `generic-api-key` при сканировании полной истории. Текущий `main`
+   проходит, но при ложном срабатывании добавить узкий `.gitleaks.toml`
+   allowlist на этот публичный ключ, а не ротировать его.
+9. **Git push в этой среде:** credential helper `manager` может падать из-за
+   песочницы (`sh.exe`, Win32 error 5); рабочий обход —
+   `git -c credential.helper= -c credential.helper="C:/Program Files/Git/mingw64/libexec/git-core/git-credential-wincred.exe" push`.
+
+## 8. Карта файлов
+
+| Файл | Зачем |
+|---|---|
+| [GOAL.md](GOAL.md) | цель, не-цели, границы защиты, Gate 0/1/2 |
+| [docs/dev-plan.md](docs/dev-plan.md) | недели 1–12, задачи, DoD, бюджет, открытые решения |
+| [docs/adr/0006-vault-architecture.md](docs/adr/0006-vault-architecture.md) | архитектура vault, policy, recovery, ERC-1271 |
+| [docs/adr/0009-fee-model.md](docs/adr/0009-fee-model.md) | механизм комиссии |
+| [docs/threat-model.md](docs/threat-model.md) | модель угроз (пока v0.1) |
+| [contracts/src/PqVault.sol](contracts/src/PqVault.sol) | vault, policy, recovery |
+| [contracts/src/PqPolicy.sol](contracts/src/PqPolicy.sol) | лимиты и окна |
+| [contracts/src/PqVaultFactory.sol](contracts/src/PqVaultFactory.sol) | CREATE2 и Config |
+| [contracts/test/PqVault.t.sol](contracts/test/PqVault.t.sol) | 27 vault-тестов |
+| [contracts/test/PqRecovery.t.sol](contracts/test/PqRecovery.t.sol) | 15 recovery-тестов |
+| [contracts/test/PqPolicy.t.sol](contracts/test/PqPolicy.t.sol) | 16 policy-тестов, включая месячное окно |
+| [contracts/test/Scenario.t.sol](contracts/test/Scenario.t.sol) | сквозной сценарий с policy, recovery, veto |
+| [ops/e2e/devnode.sh](ops/e2e/devnode.sh) | сценарий Nitro devnode |
+| [.github/workflows/e2e-devnode.yml](.github/workflows/e2e-devnode.yml) | CI сценария |
+| [docs/reports/e2e.md](docs/reports/e2e.md) | газ, стадии, ограничения e2e |
+| [docs/reports/week-1.md](docs/reports/week-1.md) | числа верификатора и статус Gate 0 |
+| [wallet/README.md](wallet/README.md) | что есть и чего нет в кошельке |
+| [deployments/e2e-devnode.json](deployments/e2e-devnode.json) | последняя запись CLI-прогона |
+
+## 9. Промпт для нового чата
+
+```text
+Рабочая папка D:\Den\PQCC. Прочитай HANDOVER.md, GOAL.md, docs/dev-plan.md,
+docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
+
+Проект: некастодиальное постквантовое хранилище на Arbitrum One
+(Stylus-верификатор ML-DSA, Solidity-vault). Цель и границы — в GOAL.md:
+никакого токена, кастоди, owner/pause/proxy, обещаний доходности.
+
+Состояние на 14.12.2026: Phase 0 в работе; верификаторы, vault, policy,
+recovery, WASM-подписант и e2e на Nitro работают; 59 Foundry-тестов;
+Gate 0 открыт (3/6), аудиты 0/2, LOI 0/3, Sepolia заблокирован паузой Stylus.
+
+Следующие шаги по приоритету:
+1) 5.2 ERC-1271 + Safe;
+2) 6.2 инвариант-тесты (contracts/test/invariant);
+3) 5.3 PqFee по ADR-0009 (ставка/получатель ещё не выбраны);
+4) 6.3 fuzz верификатора и 6.5 diff против liboqs;
+5) 7.1/7.2/7.4 — ревью, threat model v3, gas snapshot.
+Параллельно 5.4 UI и 6.4 QR. Не начинай Phase 2 до Gate 1.
+
+Решения фиксируй в реестре и ADR; на каждую находку/фикс — тест.
+Числа без источника — гипотеза. Не меняй публичные границы защиты.
+```

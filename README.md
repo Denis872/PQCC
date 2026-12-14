@@ -100,8 +100,9 @@ Internal documents are written in Russian; code and public pages are in English.
 
 | Document | Contents |
 |---|---|
+| [HANDOVER.md](HANDOVER.md) | current project state, remaining work, commands and pitfalls for the next AI |
 | [GOAL.md](GOAL.md) | fixed objective, non-goals, protection boundaries, gates, budget |
-| [CONTEXT.md](CONTEXT.md) | handover state: decisions made, open items, next actions |
+| [CONTEXT.md](CONTEXT.md) | strategic frame, durable decisions and links; points to HANDOVER.md |
 | [docs/dev-plan.md](docs/dev-plan.md) | execution plan for Phase 0–2: weeks, tasks, tests, audit, budget |
 | [docs/P0-analysis.md](docs/P0-analysis.md) | feasibility, market, competitors, boundary analysis |
 | [docs/client-journey.md](docs/client-journey.md) | client journey model and interview hypotheses |
