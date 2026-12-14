@@ -11,16 +11,68 @@ in marketing copy.
 
 ## Status
 
-Phase 0 has not started. The objective is fixed, the decision register is
-maintained, the execution plan is written, and the toolchain is installed. There
-are no contracts, no wallet and no deployment yet.
+Phase 0 is in progress (last updated 14 December 2026). The v1 core works end to
+end on a Nitro devnode: the three ML-DSA verifiers, the vault with spend limits
+and guardian recovery, the WASM signer, and the devnode scenario through both the
+CLI and browser signers. Gate 0 is still open: the two audits and three
+design-partner LOIs have not started, and the Sepolia verifier deployment is
+blocked by the paused Stylus activations.
+
+Rough progress, by the task list in [docs/dev-plan.md](docs/dev-plan.md) — an
+internal estimate, not a certified metric:
+
+| Area | Progress | Notes |
+|---|---:|---|
+| v1 engineering: contracts, verifier, signer, e2e | ~70–75% | weeks 1–6 of the plan; ERC-1271, fee, UI/QR and the deeper tests remain |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~40% | about 22 of 57 Phase 0 tasks fully closed and 3–4 partial; 3 of 6 Gate 0 criteria |
+| Public launch | 0% | Gate 0 is open |
+| Phase 1/2 and own L1 | not started | only after their gates |
 
 | Phase | Scope | Status |
 |---|---|---|
-| 0 | verifier, vault, wallet, audits, design partners | not started |
+| 0 | verifier, vault, wallet, audits, design partners | in progress |
 | 1 | public launch with limits, 90-day demand metrics | not started |
 | 2 | M-of-N v2, policy engine, integrations | not started |
 | 3 | own L1, only if Gate 2 is met | not started |
+
+### Working now
+
+- **Verifiers.** ML-DSA-44/65/87 on a shared Rust core, three Stylus crates,
+  KAT/ACVP vectors, 15.8–16.4 KB deployed size, measured gas 373 571 / 559 011 /
+  856 210 on the Nitro devnode.
+- **Vault.** ETH and ERC-20 deposits, withdrawal requests with nonce and deadline,
+  2/3 ML-DSA quorum, 48-hour timelock above the per-asset threshold, guardian
+  cancellation, per-asset transaction/24-hour/30-day limits, and guardian recovery
+  with a seven-day delay and owner veto. 59 Foundry tests cover the contracts.
+- **Factory.** CREATE2 deployment with pinned verifier addresses and a shared
+  configuration struct.
+- **Signer.** Rust/WASM signer core, ABI smoke test, and the same E2E run with
+  both the CLI signer and the browser module.
+- **E2E.** The devnode scenario uses the real Stylus verifier and real ML-DSA
+  signatures, prepares the node the way the deploy workflow does, and runs the
+  CLI and WASM signers. [Run #19](https://github.com/Denis872/PQCC/actions/runs/47695861637)
+  is green.
+- **CI.** Formatting, clippy, Rust and Solidity tests, security scans, and the
+  devnode scenario; `cargo-stylus` is cached between runs.
+
+### Still open
+
+- **Contracts:** ERC-1271 and Safe integration; `PqFee`; invariant tests
+  (≥10⁶ calls); fork tests with real USDC/ARB.
+- **Verifier:** calldata fuzz, differential tests against liboqs, and the Sepolia
+  deployment and formal remeasurement when Stylus activations return.
+- **Wallet/UI:** the browser page for deposits, requests and quorum collection,
+  and the air-gapped QR flow.
+- **Security:** threat model v3, internal review, gas snapshot and the −10% gas
+  optimisation target.
+- **Gate 0:** two independent audits and three signed LOIs.
+- **Release:** freeze/SBOM/contract hashes, audit package and contest, monitoring
+  and runbook, deploy multisig, and the Arbitrum One launch with limits.
+- **Phase 2:** M-of-N v2, policy engine, further integrations.
+
+The critical path is no longer the contract code: it is the audits and the LOIs.
+The audit queue for Stylus teams is two to four weeks, and the audit is not paid
+without three LOIs.
 
 ## What it is not
 
@@ -33,12 +85,12 @@ are no contracts, no wallet and no deployment yet.
 
 | Path | Contents | Status |
 |---|---|---|
-| `contracts/` | Solidity: vault, factory, policy module, fee module | not implemented |
-| `verifier/` | ML-DSA core, three Stylus crates (44/65/87), benchmark CLI | not implemented |
-| `wallet/` | web signer (WASM) with air-gapped QR flow | not implemented |
-| `e2e/` | end-to-end scenarios against an Arbitrum fork | not implemented |
-| `ops/` | deployment, monitoring, runbooks, repository setup | documentation only |
-| `docs/` | specifications, analysis and decisions (Russian) | maintained |
+| `contracts/` | Solidity: vault, factory, policy, recovery; fee and ERC-1271 pending | vault/factory/policy working, 59 tests |
+| `verifier/` | ML-DSA core, three Stylus crates (44/65/87), benchmark CLI | working on devnode; Sepolia blocked |
+| `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; browser vault UI and QR pending |
+| `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |
+| `ops/` | deployment, monitoring, runbooks, repository setup | CI and deploy workflow exist; monitoring/runbooks empty |
+| `docs/` | specifications, analysis, decisions and reports (Russian) | maintained |
 | `site/` | static landing page prototype, no build step | working |
 | `build_parts/` | Python scripts that rebuild the decision register | working |
 
@@ -57,8 +109,10 @@ Internal documents are written in Russian; code and public pages are in English.
 | [docs/adr/](docs/adr/README.md) | architecture decision records |
 | [PQCC_decision_register.xlsx](PQCC_decision_register.xlsx) | 304 decisions in 23 domains |
 | [docs/crypto-spec.md](docs/crypto-spec.md) | key, address and signature formats |
-| [docs/threat-model.md](docs/threat-model.md) | adversaries, quantum threats, countermeasures |
+| [docs/threat-model.md](docs/threat-model.md) | adversaries, quantum threats, countermeasures (v0.1) |
 | [docs/toolchain.md](docs/toolchain.md) | what is installed, what is missing, why |
+| [docs/reports/e2e.md](docs/reports/e2e.md) | devnode scenario, gas by stage, policy and recovery |
+| [docs/reports/week-1.md](docs/reports/week-1.md) | verifier measurements and Gate 0 status |
 | [PLAN.md](PLAN.md) | long-term L1 plan, Phase 3 and later |
 
 ## Development
@@ -67,6 +121,16 @@ The verifier is built and measured on Linux: `cargo-stylus` does not compile on
 Windows, and the size and gas numbers in Gate 0 must come from the same
 environment that produces the deployed bytecode. Local Windows machines are used
 for contracts and crates. See [docs/toolchain.md](docs/toolchain.md).
+
+Run the contract tests locally:
+
+```powershell
+cd contracts
+forge test
+```
+
+The full devnode scenario is [.github/workflows/e2e-devnode.yml](.github/workflows/e2e-devnode.yml);
+it needs Linux, Docker and the Stylus toolchain. CI caches `cargo-stylus`.
 
 The decision register is rebuilt from data:
 
