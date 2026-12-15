@@ -12,3 +12,13 @@ via_ir = true
 
 [fmt]
 line_length = 120
+
+[profile.default.invariant]
+runs = 256
+depth = 500
+fail_on_revert = true
+
+[profile.deep.invariant]
+runs = 2000
+depth = 500
+fail_on_revert = true

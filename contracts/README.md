@@ -10,6 +10,7 @@ one verifier per parameter set. There is no owner, no pause and no upgrade path.
 forge build --sizes
 forge fmt --check
 forge test
+FOUNDRY_PROFILE=deep forge test --match-path test/invariant/PqVaultInvariant.t.sol
 ```
 
 Solidity 0.8.28 with the IR pipeline enabled: without it the factory reports
@@ -55,9 +56,11 @@ how signatures drift out of sync with the contract.
 Implemented: deposits (native and allowlisted ERC-20, fee-on-transfer rejected),
 withdrawal requests, quorum execution, per-asset timelock thresholds, guardian
 cancellation, per-asset spend limits (`PqPolicy`), guardian recovery with owner veto,
-deterministic deployment (`PqVaultFactory`), and ERC-1271 signature validation
-(`isValidSignature` over `erc1271Digest(hash)`, encoding `abi.encode(publicKeys, signatures)`).
+deterministic deployment (`PqVaultFactory`), ERC-1271 signature validation
+(`isValidSignature` over `erc1271Digest(hash)`, encoding `abi.encode(publicKeys, signatures)`),
+and stateful Foundry invariant tests (`test/invariant/PqVaultInvariant.t.sol`, verified
+for 1,000,000 calls under `FOUNDRY_PROFILE=deep`).
 
-Planned: `PqFee` fee accrual (week 5), Foundry invariant suite (week 6), fork tests.
+Planned: `PqFee` fee accrual (week 5) and fork tests.
 The reasoning is in [docs/adr/0006-vault-architecture.md](../docs/adr/0006-vault-architecture.md)
 and the three decision records it points to.
