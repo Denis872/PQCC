@@ -15,18 +15,18 @@
     },
     {
       "stage": "request-payment",
-      "ref": "0x6d0d7ac6926c8db5e1c3018f37bf5e3abc38a2f0065ff91954f7fc0887181bd0",
-      "gas": "509299"
+      "ref": "0xa2222091f890584bb56a33d73ea65a0bc5d3707aca1e43cac1e3404388600737",
+      "gas": "509238"
     },
     {
       "stage": "execute-payment",
-      "ref": "0x1235cb4c420f7b50ced1d74fd04b223f3150af89d407e1a6b88433211fd13457",
-      "gas": "774170"
+      "ref": "0x2d86b53e37bd0b087b63d376d66df2e5147b523f472a15ca689017fbf01ff53d",
+      "gas": "774046"
     },
     {
       "stage": "request-large",
-      "ref": "0x03e7c1a1c7500823f10c5a69ff1ac12e04393bb65d76a702b5c69c175031c6b4",
-      "gas": "492292"
+      "ref": "0xb6e31f1628159198ae7be183091d11760689243facb9f860e576e79979a1b196",
+      "gas": "492304"
     },
     {
       "stage": "execute-large",
@@ -35,8 +35,8 @@
     },
     {
       "stage": "request-cancelled",
-      "ref": "0xcaede6ed363069e170c8b940204f563822e3f23da38b4ab33e79f4f3e2cad6e7",
-      "gas": "492087"
+      "ref": "0x11dd083a3b23cd41daa77c4cc7510fcaf964e8ee0ffad5dc15414e27aa78754e",
+      "gas": "492105"
     },
     {
       "stage": "cancel",
