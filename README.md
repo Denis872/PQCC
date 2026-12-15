@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, e2e | ~88% | weeks 1–6 core contracts, verifier fuzz/liboqs and CI gas snapshot done; gas opt, UI/QR and fork tests remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~53% | about 29 of 57 Phase 0 tasks closed and 3–4 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, e2e | ~90% | weeks 1–6, fuzz/liboqs, gas snapshot and internal security review done; fixes (7.5), gas opt, UI/QR and fork tests remain |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~55% | about 30 of 57 Phase 0 tasks closed and 3–4 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -69,8 +69,9 @@ internal estimate, not a certified metric:
 - **Verifier:** Sepolia deployment and formal remeasurement when Stylus activations return.
 - **Wallet/UI:** the browser page for deposits, requests and quorum collection,
   and the air-gapped QR flow.
-- **Security:** threat model v3, internal review, and the −10% gas
-  optimisation target.
+- **Security:** [internal security review](docs/reports/security-review.md)
+  completed (0 Critical, 1 High, 3 Medium, 6 Low/CI); fixing findings (7.5),
+  threat model v3 (7.2), and the −10% gas optimisation target (7.3) remain.
 - **Gate 0:** two independent audits and three signed LOIs.
 - **Release:** freeze/SBOM/contract hashes, audit package and contest, monitoring
   and runbook, deploy multisig, and the Arbitrum One launch with limits.
