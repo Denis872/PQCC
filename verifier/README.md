@@ -14,11 +14,14 @@ same code.
 ## Planned layout
 
 ```text
-core/         no_std ML-DSA wrapper over RustCrypto `ml-dsa`
+core/         no_std ML-DSA wrapper over RustCrypto `ml-dsa` (+ ACVP & fuzz tests)
 stylus-44/    Stylus entrypoint, parameter set 44
 stylus-65/    Stylus entrypoint, parameter set 65
 stylus-87/    Stylus entrypoint, parameter set 87
-cli-bench/    native benchmarks, KAT/ACVP vectors, liboqs differential tests
+cli-bench/    native benchmarks and gas measurement fixture generator
+cli-sign/     deterministic host signing CLI for e2e and tooling
+fuzz/         standalone cargo-fuzz (libFuzzer) targets for verify()
+diff-liboqs/  standalone differential test runner comparing pqcc_ml_dsa vs liboqs
 ```
 
 ## Constraints
@@ -39,13 +42,18 @@ binary under the limit and keep the audit surface small.
 The shared core and the three Stylus wrappers are implemented, deployed and
 measured. Contracts build for `wasm32-unknown-unknown`, pass the compressed-size
 gate (15.8-16.4 KB as reported by `cargo stylus`), and the core passes the NIST
-ACVP vectors for all three parameter sets.
+ACVP vectors and deterministic boundary/mutation fuzz tests for all three
+parameter sets. Differential testing against `liboqs` (`diff-liboqs/`) and
+`cargo-fuzz` targets (`fuzz/`) are isolated in their own workspaces and wired
+into `.github/workflows/diff-liboqs.yml` (`≥10⁶` cases on Linux CI).
 
 | Component | Status |
 |---|---|
-| `core/` | implemented, ACVP vectors pass |
+| `core/` | implemented; ACVP vectors & deterministic fuzz/mutation tests pass |
 | `stylus-44/`, `stylus-65/`, `stylus-87/` | deployed on a devnode, 373k / 559k / 856k gas per verification |
-| `cli-bench/` | implemented, generates the signing fixture for measurement |
+| `cli-bench/` / `cli-sign/` | implemented, benchmarking & e2e signing utilities |
+| `fuzz/` | standalone `libFuzzer` targets (`verify_arbitrary`, `verify_exact_lengths`) |
+| `diff-liboqs/` | standalone `liboqs 0.15.0` differential harness; runs `≥10⁶` checks in Linux CI |
 
 The gas numbers are above the Gate 0 threshold for ML-DSA-65 and ML-DSA-87; see
 [docs/benchmarks.md](../docs/benchmarks.md) for the conditions and the cost

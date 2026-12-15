@@ -1,0 +1,24 @@
+[package]
+name = "pqcc-ml-dsa-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+pqcc-ml-dsa = { path = "../core" }
+
+[[bin]]
+name = "verify_arbitrary"
+path = "fuzz_targets/verify_arbitrary.rs"
+doc = false
+
+[[bin]]
+name = "verify_exact_lengths"
+path = "fuzz_targets/verify_exact_lengths.rs"
+doc = false

@@ -1,0 +1,85 @@
+name: diff-liboqs
+
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: "Number of differential verification inputs against liboqs"
+        required: false
+        default: "1000000"
+  push:
+    paths:
+      - "verifier/core/**"
+      - "verifier/diff-liboqs/**"
+      - ".github/workflows/diff-liboqs.yml"
+  schedule:
+    - cron: "0 4 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  differential:
+    name: differential tests vs liboqs
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.91.0"
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: verifier
+
+      - name: Cache liboqs 0.15.0 (ML-DSA only)
+        id: liboqs-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/liboqs-install
+          key: liboqs-0.15.0-mldsa-only-${{ runner.os }}
+
+      - name: Build liboqs 0.15.0
+        if: steps.liboqs-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 0.15.0 https://github.com/open-quantum-safe/liboqs.git /tmp/liboqs-src
+          cmake -S /tmp/liboqs-src -B /tmp/liboqs-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/tmp/liboqs-install \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DOQS_USE_OPENSSL=OFF \
+            -DOQS_BUILD_ONLY_LIB=ON \
+            -DOQS_MINIMAL_BUILD="SIG_ml_dsa_44;SIG_ml_dsa_65;SIG_ml_dsa_87"
+          cmake --build /tmp/liboqs-build --parallel "$(nproc)"
+          cmake --install /tmp/liboqs-build
+
+      - name: Format and lint differential runner
+        working-directory: verifier/diff-liboqs
+        env:
+          LIBOQS_DIR: /tmp/liboqs-install
+        run: |
+          set -euo pipefail
+          cargo fmt --check
+          cargo clippy -- -D warnings
+
+      - name: Run 1,000,000 differential inputs against liboqs
+        working-directory: verifier/diff-liboqs
+        env:
+          LIBOQS_DIR: /tmp/liboqs-install
+        run: |
+          set -euo pipefail
+          COUNT="${{ github.event.inputs.count || '1000000' }}"
+          cargo run --release -- --count "$COUNT"
+
+      - name: Run extended release fuzz suite (100,000 cases)
+        working-directory: verifier
+        env:
+          PQCC_FUZZ_CASES: "100000"
+        run: cargo test --release -p pqcc-ml-dsa --test fuzz --features sign

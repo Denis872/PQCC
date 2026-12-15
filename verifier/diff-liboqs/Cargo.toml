@@ -1,0 +1,12 @@
+[package]
+name = "pqcc-diff-liboqs"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+description = "Differential test runner comparing pqcc-ml-dsa against liboqs"
+
+[workspace]
+
+[dependencies]
+pqcc-ml-dsa = { path = "../core", features = ["sign"] }

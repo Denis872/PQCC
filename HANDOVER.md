@@ -14,15 +14,17 @@
   разрешает только кворум подписей ML-DSA (FIPS 204), проверяемых Stylus-контрактом
   на Rust. Ключи у клиента, у команды нет административного доступа.
 - **Сейчас:** Phase 0 в работе. Ядро v1 работает end-to-end на Nitro devnode:
-  три верификатора, vault с лимитами, комиссией `PqFee`, guardian recovery и
-  ERC-1271, WASM-подписант, e2e, инвариант-тесты на ≥10⁶ вызовов.
-- **Оценка:** v1 engineering — около **80%**, Phase 0 / Gate 0 — около **45%**,
+  три верификатора (ACVP + детерминированный fuzz/mutation-набор + harness для
+  diff против `liboqs`), vault с лимитами, комиссией `PqFee`, guardian recovery
+  и ERC-1271, WASM-подписант, e2e, инвариант-тесты на ≥10⁶ вызовов.
+- **Оценка:** v1 engineering — около **85%**, Phase 0 / Gate 0 — около **50%**,
   публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
   [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
 - **Главный блокер:** не код, а **два аудита**, **три LOI** и заблокированный
   Sepolia-деплой (пауза Stylus-активаций).
-- **Следующие шаги по коду:** 6.3 fuzz верификатора и 6.5 diff против liboqs,
-  затем 7.1/7.2/7.4 (ревью, threat model v3, gas snapshot gate); UI/QR идут параллельно.
+- **Следующие шаги по коду:** 7.4 gas snapshot gate в CI (и прогон
+  `.github/workflows/diff-liboqs.yml` на Linux CI), затем 7.1/7.2/7.3
+  (внутреннее security-ревью, threat model v3, оптимизация газа); UI/QR идут параллельно.
 
 ## 1. Границы, которые нельзя нарушать
 
@@ -47,11 +49,11 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 
 | Слой | Что уже есть | Чего ещё нет |
 |---|---|---|
-| Верификатор | ML-DSA-44/65/87 на общем Rust-ядре, три Stylus-крейта, KAT/ACVP, размер 15 763 / 16 282 / 16 428 Б, газ 373 571 / 559 011 / 856 210 на devnode | Sepolia-деплой и формальный перезамер; fuzz; diff против liboqs |
+| Верификатор | ML-DSA-44/65/87 на общем Rust-ядре, три Stylus-крейта, KAT/ACVP, fuzz/mutation (`core/tests/fuzz.rs`), изолированные `fuzz/` и `diff-liboqs/`, размер 15 763 / 16 282 / 16 428 Б, газ 373 571 / 559 011 / 856 210 на devnode | Sepolia-деплой и формальный перезамер; первый прогон `diff-liboqs.yml` в Linux CI |
 | Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, вывод 2/3, timelock, гардианы, лимиты, комиссия 0–25 bps, recovery, ERC-1271 (`isValidSignature` + Safe), инварианты (1M вызовов в `deep`) | fork-тесты |
 | Кошелёк | Rust/WASM-ядро подписанта, ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM | браузерная страница vault, QR, сбор подписей |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи | исполнение после timelock на цепи (Nitro не умеет двигать время) |
-| CI | `pr.yml`, `security.yml`, `e2e-devnode.yml`, `deploy-sepolia.yml`; `cargo-stylus` кэшируется | gas snapshot gate, freeze/SBOM, мониторинг |
+| CI | `pr.yml`, `security.yml`, `e2e-devnode.yml`, `deploy-sepolia.yml`, `diff-liboqs.yml`; `cargo-stylus` и `liboqs 0.15.0` кэшируются | gas snapshot gate (7.4), freeze/SBOM, мониторинг |
 | Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v0.1, отчёты `week-1` и `e2e` | threat model v3, внутреннее ревью, audit package |
 | Gate 0 | 3 критерия из 6: размер, газ, стоимость вывода (на devnode) | Sepolia, два аудита, три LOI |
 
@@ -125,8 +127,10 @@ start обоих bucket'ов и передавать их в `release` (или �
 
 ### 3.2 Верификатор и кошелёк
 
-- `verifier/core` — no_std-ядро; `stylus-44/65/87` — три immutable-контракта;
-  `cli-bench` и `cli-sign` — замеры и подписи.
+- `verifier/core` — no_std-ядро (с ACVP-векторами и детерминированным PRNG fuzz/mutation-набором `tests/fuzz.rs`);
+  `stylus-44/65/87` — три immutable-контракта; `cli-bench` и `cli-sign` — замеры и подписи.
+- `verifier/fuzz` — изолированный workspace для `cargo-fuzz` (`libFuzzer`: `verify_arbitrary`, `verify_exact_lengths`).
+- `verifier/diff-liboqs` — изолированный workspace + C-shim для дифференциального сравнения `pqcc_ml_dsa` и `liboqs 0.15.0` (`≥10⁶` входов в Linux CI `.github/workflows/diff-liboqs.yml`).
 - `wallet/src` — WASM-подписант; `wallet/sign.mjs` — Node-обёртка для e2e;
   `wallet/demo` — только подпись/проверка digest. **Браузерной страницы vault,
   депозита, заявок и QR ещё нет**; это подтверждает [wallet/README.md](wallet/README.md).
@@ -154,11 +158,10 @@ start обоих bucket'ов и передавать их в `release` (или �
 
 | # | Задача | DoD и подсказки |
 |---|---|---|
-| 6.3 | **Fuzz верификатора** | Мусорные `pk`/`sig`, граничные длины; только `false`, без паник. `cargo-fuzz`/proptest; отдельного таргета сейчас нет. |
-| 6.5 | **Diff против liboqs** | ≥10⁶ входов, 0 расхождений; сейчас не реализовано. |
-| 7.1 | **Внутреннее security-ревью** | Отчёт по контрактам и верификатору; находки в трекер. |
-| 7.2 | **Threat model v3** | Сейчас [docs/threat-model.md](docs/threat-model.md) v0.1. Добавить гардианов, USDC-блэклист, паузу Stylus, reorg, саботаж вывода; подпись security. |
+| 6.5 | **Diff против liboqs (CI)** | Harness `verifier/diff-liboqs` и `.github/workflows/diff-liboqs.yml` добавлены; требуется зелёный прогон на ≥10⁶ входов в Linux CI (на Windows нет CMake/`liboqs`). |
 | 7.4 | **Gas snapshot в CI** | Снапшот-файл и падение PR при регрессии >5%; сейчас замеры есть в deploy-workflow, гейта нет. |
+| 7.1 | **Внутреннее security-ревью** | Отчёт по контрактам и верификатору; находки в трекер (включая ревизию `PqPolicy.release`). |
+| 7.2 | **Threat model v3** | Сейчас [docs/threat-model.md](docs/threat-model.md) v0.1. Добавить гардианов, USDC-блэклист, паузу Stylus, reorg, саботаж вывода; подпись security. |
 | 7.3 | **Оптимизация газа** | Цель −10% к газу вывода; делать после снапшота. |
 
 ### 4.2 Продукт (P1)
@@ -219,11 +222,13 @@ $env:FOUNDRY_PROFILE='deep'; forge test --match-path test/invariant/PqVaultInvar
 forge fmt --check
 forge build --sizes
 
-# Верификатор (Linux предпочтительно; на Windows cargo-stylus не собирается)
+# Верификатор (Linux предпочтительно; на Windows cargo-stylus и liboqs не собираются)
 cd verifier
-cargo test
+cargo test -p pqcc-ml-dsa
+cargo test -p pqcc-ml-dsa --features sign
 cargo build --release --lib -p pqcc-verifier-44 --target wasm32-unknown-unknown
 cargo build --release -p pqcc-sign
+# Расширенный прогон fuzz (Linux / release) и diff против liboqs — в .github/workflows/diff-liboqs.yml
 
 # Кошелёк
 cd wallet
@@ -295,6 +300,10 @@ node sign.mjs --param 44 --seed <seed> --digest <digest>
 | [contracts/test/Scenario.t.sol](contracts/test/Scenario.t.sol) | сквозной сценарий с policy, recovery, veto |
 | [contracts/test/invariant/PqVaultInvariant.t.sol](contracts/test/invariant/PqVaultInvariant.t.sol) | инварианты на ≥10⁶ вызовов (`deep`-профиль) |
 | [contracts/test/invariant/PqVaultHandler.sol](contracts/test/invariant/PqVaultHandler.sol) | handler + адверсарные проверки для инвариантов |
+| [verifier/core/tests/fuzz.rs](verifier/core/tests/fuzz.rs) | детерминированный PRNG fuzz, граничные длины и мутации подписей (`PQCC_FUZZ_CASES`) |
+| [verifier/fuzz/Cargo.toml](verifier/fuzz/Cargo.toml) | изолированный workspace с `cargo-fuzz` (`libFuzzer`) таргетами |
+| [verifier/diff-liboqs/src/main.rs](verifier/diff-liboqs/src/main.rs) | изолированный дифференциальный harness `pqcc_ml_dsa` vs `liboqs 0.15.0` |
+| [.github/workflows/diff-liboqs.yml](.github/workflows/diff-liboqs.yml) | Linux CI на ≥10⁶ дифференциальных и 100k fuzz проверок |
 | [ops/e2e/devnode.sh](ops/e2e/devnode.sh) | сценарий Nitro devnode |
 | [.github/workflows/e2e-devnode.yml](.github/workflows/e2e-devnode.yml) | CI сценария |
 | [docs/reports/e2e.md](docs/reports/e2e.md) | газ, стадии, ограничения e2e |
@@ -312,14 +321,15 @@ docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
 (Stylus-верификатор ML-DSA, Solidity-vault). Цель и границы — в GOAL.md:
 никакого токена, кастоди, owner/pause/proxy, обещаний доходности.
 
-Состояние на 15.12.2026: Phase 0 в работе; верификаторы, vault, policy,
-PqFee (механизм 0–25 bps), recovery, ERC-1271 (+ Safe), инварианты (1M вызовов
-в deep), WASM-подписант и e2e на Nitro работают; 86 Foundry-тестов; Gate 0
-открыт (3/6), аудиты 0/2, LOI 0/3, Sepolia заблокирован паузой Stylus.
+Состояние на 15.12.2026: Phase 0 в работе; верификаторы (включая ACVP, fuzz и
+harness diff-liboqs), vault, policy, PqFee (механизм 0–25 bps), recovery,
+ERC-1271 (+ Safe), инварианты (1M вызовов в deep), WASM-подписант и e2e на
+Nitro готовы; 86 Foundry-тестов; Gate 0 открыт (3/6), аудиты 0/2, LOI 0/3,
+Sepolia заблокирован паузой Stylus.
 
 Следующие шаги по приоритету:
-1) 6.3 fuzz верификатора и 6.5 diff против liboqs;
-2) 7.1/7.2/7.4 — ревью, threat model v3, gas snapshot;
+1) 7.4 gas snapshot gate в CI (и проконтролировать зелёный прогон diff-liboqs.yml);
+2) 7.1/7.2 — внутреннее security-ревью (включая PqPolicy.release) и threat model v3;
 3) 7.3 оптимизация газа (−10% к выводу после снапшота);
 4) fork-тесты реальных USDC/ARB (contracts/test/fork).
 Параллельно 5.4 UI и 6.4 QR; тариф/получатель для PqFee (W-06) выбираются до запуска.
