@@ -34,10 +34,13 @@ Stylus verifier runs — accepts the signature for all three parameter sets, rej
 another context and under another digest, and that signing is deterministic. The wasm build
 is ~207 KB and is compiled in CI on every push.
 
-Still missing: the air-gapped QR exchange (measured at week 6). The browser vault
-console (`deposit`, withdrawal request queue, `PqPolicy` checks, M-of-N ML-DSA
-quorum bundle export/import, guardian recovery, and ERC-1271 Safe signing) now lives
-at [site/vault.html](../site/vault.html).
+Completed for Phase 0: the browser vault console (`deposit`, withdrawal request queue,
+`PqPolicy` checks, M-of-N ML-DSA quorum bundle export/import, guardian recovery, and
+ERC-1271 Safe signing) lives at [site/vault.html](../site/vault.html), and the
+air-gapped offline signer (`PQCCREQ1` / Base45 `PQCC1` animated QR + removable-media
+`.json` fallback) lives at [site/airgap.html](../site/airgap.html) with measured frame
+counts (`12` frames for ML-DSA-44 in `V12-L`, `17–22` for ML-DSA-87) documented in
+[docs/reports/airgap-qr.md](../docs/reports/airgap-qr.md).
 
 ## Demo
 

@@ -90,7 +90,9 @@ jobs:
         run: python ops/ci/check_encoding.py
 
       - name: Vault UI and WASM module tests
-        run: node site/tests/verify.mjs
+        run: |
+          node site/tests/verify.mjs
+          node site/tests/verify-qr.mjs
 
   rust:
     name: rust

@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1a1d18">
+  <title>PQCC — Air-Gapped Offline Signer (QR)</title>
+  <meta name="description" content="Offline ML-DSA hardware-style signer for PQCC vaults: verifies intent digests independently before signing and emits animated Base45 QR frames or removable-media JSON.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/vault.css">
+  <style>
+    .qr-stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      padding: 20px;
+      border: 1px solid var(--line);
+      background: #f7f1e5;
+    }
+    .qr-stage__svg {
+      width: min(100%, 340px);
+      aspect-ratio: 1;
+      display: block;
+    }
+    .qr-stage__svg svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .qr-video {
+      width: 100%;
+      max-height: 260px;
+      background: var(--ink-deep);
+      border: 1px solid var(--line-dark);
+      object-fit: cover;
+    }
+  </style>
+</head>
+<body class="vault-body">
+  <a class="skip-link" href="#main">Skip to offline signer</a>
+
+  <header class="site-header" data-header>
+    <div class="site-header__inner">
+      <a class="brand" href="index.html#top" aria-label="PQCC — home">
+        <img class="brand__mark" src="assets/icon.svg" alt="" width="28" height="28">
+        <span class="brand__word">PQCC</span>
+      </a>
+
+      <nav class="desktop-nav" aria-label="Offline signer navigation">
+        <a href="#airgap-seed">1. Offline Key</a>
+        <a href="#airgap-intent">2. Scan Intent</a>
+        <a href="#airgap-output">3. Signature QR</a>
+        <a href="vault.html">Vault Console ↗</a>
+      </nav>
+
+      <div class="vault-header-actions">
+        <span class="mode-chip mode-chip--live" id="airgap-net-badge">ZERO NETWORK AFTER WASM</span>
+      </div>
+
+      <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu" data-menu-toggle>
+        <span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="mobile-menu" id="mobile-menu" aria-hidden="true" data-mobile-menu>
+    <div class="mobile-menu__top">
+      <span class="micro-label">PQCC / AIR-GAP SIGNER</span>
+      <button class="mobile-menu__close" type="button" aria-label="Close menu" data-menu-close>Close</button>
+    </div>
+    <nav class="mobile-menu__nav" aria-label="Mobile navigation">
+      <a href="#airgap-seed"><span>01</span>Offline Key</a>
+      <a href="#airgap-intent"><span>02</span>Scan Intent</a>
+      <a href="#airgap-output"><span>03</span>Signature QR</a>
+      <a href="vault.html"><span>04</span>Vault Console</a>
+    </nav>
+    <div class="mobile-menu__bottom">
+      <p>Private seeds stay strictly<br>on this offline device.</p>
+      <span class="micro-label">FIPS 204 · PQCC/qr/v1</span>
+    </div>
+  </div>
+
+  <main id="main">
+    <section class="vault-hero" id="top" data-theme="dark">
+      <div class="vault-hero__glow" aria-hidden="true"></div>
+      <div class="container">
+        <p class="eyebrow eyebrow--light">
+          <span class="eyebrow__dot"></span>
+          PQCC / Air-Gapped Hardware Ceremony (Task 6.4)
+        </p>
+        <h1 class="display vault-hero__title">
+          Offline signer.<br><em>Zero outbound wire.</em>
+        </h1>
+        <p class="vault-hero__lead">
+          Run this page on an air-gapped device with airplane mode enabled after loading
+          <code style="font-family:var(--mono);">pqcc_wallet.wasm</code>. It independently recomputes the
+          domain digest from transaction parameters before signing, then emits Base45 alphanumeric QR
+          frames (<code style="font-family:var(--mono);">PQCC1</code>) or a removable-media <code style="font-family:var(--mono);">.json</code> file.
+        </p>
+      </div>
+    </section>
+
+    <section class="section vault-section" id="airgap-seed">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-index">01</span>
+          <span class="section-label">Offline ML-DSA Seed</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side" id="ag-wasm-status">Loading WASM…</span>
+        </div>
+
+        <div class="alert-banner" id="ag-alert" role="status" aria-live="polite" hidden></div>
+
+        <div class="two-col">
+          <div class="panel-card">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Volatile Tab Memory Only</span>
+                <h2 class="panel-card__title">Key material</h2>
+              </div>
+              <span class="badge badge--ok">pq_zeroize() enforced</span>
+            </div>
+
+            <div class="form-grid" style="margin-top:16px;">
+              <label class="field">
+                <span class="field__label">ML-DSA Parameter Set</span>
+                <select class="select" id="ag-param">
+                  <option value="44">ML-DSA-44 (12 frames V12-L)</option>
+                  <option value="65">ML-DSA-65 (16 frames V12-L)</option>
+                  <option value="87">ML-DSA-87 (17 frames V14-L / USB fallback)</option>
+                </select>
+              </label>
+
+              <div class="field">
+                <span class="field__label">Seed Quick-Actions</span>
+                <div class="signer-actions" style="margin-top:0;">
+                  <button class="chip-btn" type="button" id="ag-rand-btn">Random Seed</button>
+                  <button class="chip-btn" type="button" id="ag-demo-s2-btn">Load Sandbox Signer 2</button>
+                  <button class="chip-btn" type="button" id="ag-wipe-btn">Wipe &amp; Zeroize</button>
+                </div>
+              </div>
+
+              <label class="field form-grid__full">
+                <span class="field__label">
+                  <span>32-byte Seed (Hex — Never leaves device or enters QR)</span>
+                  <button class="chip-btn" type="button" id="ag-toggle-seed">Show</button>
+                </span>
+                <input class="input input--mono" id="ag-seed" type="password" placeholder="0x... (64 hex chars)" spellcheck="false" autocomplete="off">
+              </label>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Public Verification Identity</span>
+                <h2 class="panel-card__title">Derived pk_hash</h2>
+              </div>
+              <span class="badge badge--neutral" id="ag-key-state">No seed</span>
+            </div>
+            <div class="field" style="margin-top:16px;">
+              <span class="field__label">pk_hash = keccak256(public_key)</span>
+              <div class="code-box" id="ag-pk-hash" style="background:rgba(241,236,226,0.75); color:var(--ink); border-color:var(--line);">—</div>
+            </div>
+            <div class="field" style="margin-top:12px;">
+              <span class="field__label">WASM Binary SHA-256</span>
+              <div class="code-box" id="ag-wasm-sha" style="background:rgba(241,236,226,0.75); color:var(--ink); border-color:var(--line);">—</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section vault-section" id="airgap-intent" style="background:var(--paper-warm); border-top:1px solid var(--line); border-bottom:1px solid var(--line);">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-index">02</span>
+          <span class="section-label">Read &amp; Verify Intent QR</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">Independent Offline Digest Check</span>
+        </div>
+
+        <div class="two-col">
+          <div class="panel-card" style="background:var(--paper);">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Input From Online Console</span>
+                <h2 class="panel-card__title">Scan QR or load JSON</h2>
+              </div>
+              <div class="signer-actions" style="margin-top:0;">
+                <button class="chip-btn" type="button" id="ag-cam-start-btn">Start Camera QR</button>
+                <button class="chip-btn" type="button" id="ag-cam-stop-btn" hidden>Stop Camera</button>
+              </div>
+            </div>
+
+            <video class="qr-video" id="ag-video" playsinline muted hidden style="margin-top:14px;"></video>
+
+            <div class="field" style="margin-top:14px;">
+              <span class="field__label">Load Intent File (.json or text)</span>
+              <input class="input input--mono" id="ag-intent-file" type="file" accept=".json,.txt" style="padding:9px 12px;">
+            </div>
+
+            <label class="field" style="margin-top:12px;">
+              <span class="field__label">
+                <span>Paste PQCCREQ1 QR String or Intent JSON</span>
+                <button class="chip-btn" type="button" id="ag-sample-intent-btn">Load Sample Intent</button>
+              </span>
+              <textarea class="textarea textarea--mono" id="ag-intent-input" rows="4" placeholder="PQCCREQ1... or pqcc/qr-intent/v1 JSON" spellcheck="false"></textarea>
+            </label>
+          </div>
+
+          <div class="panel-card" style="background:var(--paper);">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Offline Cryptographic Audit (§8 #15)</span>
+                <h2 class="panel-card__title">Verify intent before signing</h2>
+              </div>
+              <span class="badge badge--neutral" id="ag-digest-verdict">Awaiting intent</span>
+            </div>
+
+            <div class="verify-box" id="ag-verify-box">
+              <div class="verify-box__title">
+                <span>Human-Readable Confirmation</span>
+                <span id="ag-action-tag">—</span>
+              </div>
+              <dl class="verify-box__grid" id="ag-verify-grid">
+                <dt>Status</dt><dd>Paste or scan a Request Intent QR on the left.</dd>
+              </dl>
+            </div>
+
+            <div class="action-bar">
+              <button class="button button--sand button--square" type="button" id="ag-sign-btn" disabled>
+                <span>Sign Verified Digest Offline</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section vault-section" id="airgap-output">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-index">03</span>
+          <span class="section-label">Signature Transfer</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">Animated QR · Removable Media Fallback</span>
+        </div>
+
+        <div class="two-col">
+          <div class="panel-card">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">RFC 9285 Base45 Alphanumeric Stream</span>
+                <h2 class="panel-card__title">Animated Response QR</h2>
+              </div>
+              <span class="badge badge--neutral" id="ag-frame-counter">Not signed</span>
+            </div>
+
+            <div class="form-grid" style="margin-top:14px;">
+              <label class="field">
+                <span class="field__label">QR Density Preset</span>
+                <select class="select" id="ag-qr-profile">
+                  <option value="12-L">V12-L (65×65 · 12 frames for 44)</option>
+                  <option value="14-L">V14-L (73×73 · 17 frames for 87, 100% OpenCV)</option>
+                  <option value="10-M">V10-M (57×57 · higher EC-M resilience)</option>
+                  <option value="12-M">V12-M (65×65 · EC-M, 15 frames for 44)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field__label">Frame Rate (FPS)</span>
+                <select class="select" id="ag-qr-fps">
+                  <option value="2">2 fps (Conservative camera)</option>
+                  <option value="4" selected>4 fps (Standard phone camera)</option>
+                  <option value="6">6 fps (Fast loop)</option>
+                  <option value="8">8 fps (High-refresh camera)</option>
+                </select>
+              </label>
+            </div>
+
+            <div class="qr-stage" style="margin-top:16px;">
+              <div class="qr-stage__svg" id="ag-qr-svg">
+                <div class="empty-state">Sign an intent above to display animated QR frames here.</div>
+              </div>
+              <div class="signer-actions" style="margin-top:0;">
+                <button class="chip-btn" type="button" id="ag-prev-frame" disabled>Prev</button>
+                <button class="chip-btn" type="button" id="ag-play-pause" disabled>Pause</button>
+                <button class="chip-btn" type="button" id="ag-next-frame" disabled>Next</button>
+              </div>
+              <div class="code-box" id="ag-qr-metrics" style="width:100%; background:rgba(241,236,226,0.75); color:var(--ink); border-color:var(--line);">
+                Measured frame budget appears here after signing.
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Removable-Media Fallback (wallet/README)</span>
+                <h2 class="panel-card__title">USB / File Transfer</h2>
+              </div>
+              <span class="badge badge--warn">Recommended if QR &gt; 20 frames</span>
+            </div>
+
+            <p style="margin-top:14px; font-size:13.5px; line-height:1.6; color:var(--muted);">
+              For ML-DSA-87 or poor camera optics, download the signed JSON bundle to removable media and import it on the online console (<code style="font-family:var(--mono);">Import Co-Signer Signature</code>). Only public key, key hash, digest, and signature leave this device.
+            </p>
+
+            <div class="action-bar">
+              <button class="button button--ink button--square" type="button" id="ag-download-json" disabled>
+                <span>Download Signed .json</span>
+              </button>
+              <button class="chip-btn" type="button" id="ag-copy-frames" disabled>Copy All PQCC1 Frames</button>
+              <button class="chip-btn" type="button" id="ag-copy-json" disabled>Copy Signed JSON</button>
+            </div>
+
+            <div class="field" style="margin-top:16px;">
+              <span class="field__label">Current PQCC1 Frame Text (Safe public output)</span>
+              <pre class="code-box" id="ag-frame-text" style="max-height:160px; overflow:auto; background:rgba(241,236,226,0.75); color:var(--ink); border-color:var(--line);">—</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="site-footer__top">
+        <a class="brand brand--footer" href="index.html#top" aria-label="PQCC — home">
+          <img class="brand__mark" src="assets/icon.svg" alt="" width="28" height="28">
+          <span class="brand__word">PQCC</span>
+        </a>
+        <p class="site-footer__line">Air-gapped signing surface.<br>Deterministic FIPS 204.</p>
+        <div class="site-footer__cta">
+          <a class="text-link" href="vault.html"><span>Return to Vault Console</span><span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+      <div class="site-footer__legal">
+        <p>This offline signer performs zero network requests after loading <code style="font-family:var(--mono);">pqcc_wallet.wasm</code>. Seeds reside only in ephemeral memory and call <code style="font-family:var(--mono);">pq_zeroize()</code> after each operation.</p>
+        <div class="site-footer__meta"><span>© 2026 PQCC</span><span>No token. No custody.</span></div>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="js/airgap-app.js"></script>
+</body>
+</html>

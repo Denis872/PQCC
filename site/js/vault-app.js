@@ -31,6 +31,12 @@ import {
   ZERO_ADDRESS,
 } from './rpc.js';
 import {
+  encodeCompactIntentQr,
+  encodeQr,
+  PqQrAssembler,
+  renderQrSvg,
+} from './qr.js';
+import {
   buildSignatureBundle,
   extractSignaturesFromJson,
   generateRandomSeedHex,
@@ -638,15 +644,32 @@ function renderRequestInspector() {
         <button class="button button--outline-dark button--square" type="button" id="insp-sign-btn" ${isClosed ? 'disabled' : ''}>
           <span>Sign Locally with Active WASM</span>
         </button>
+        <button class="chip-btn" type="button" id="insp-qr-btn">Show Air-Gap Intent QR</button>
         <button class="chip-btn" type="button" id="insp-export-btn">Export Quorum JSON</button>
         <button class="chip-btn" type="button" id="insp-copy-digest-btn">Copy Digest</button>
       </div>
 
+      <div id="insp-qr-box" hidden style="margin-top:14px; padding:16px; border:1px solid var(--line); background:#f7f1e5;">
+        <div class="panel-card__head" style="padding-bottom:10px;">
+          <span class="micro-label" id="insp-qr-meta">PQCCREQ1 Single-Frame QR</span>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <a class="chip-btn" id="insp-open-airgap-link" href="airgap.html" target="_blank" rel="noreferrer">Open in Air-Gap Signer ↗</a>
+            <button class="chip-btn" type="button" id="insp-copy-qr-btn">Copy PQCCREQ1</button>
+          </div>
+        </div>
+        <div id="insp-qr-svg" style="width:min(100%, 240px); margin:12px auto 0;"></div>
+      </div>
+
       <details style="margin-top: 14px;">
-        <summary style="cursor:pointer; font-family:var(--mono); font-size:9px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted);">Import Co-Signer Signature / Quorum Bundle (.json or paste)</summary>
+        <summary style="cursor:pointer; font-family:var(--mono); font-size:9px; letter-spacing:0.12em; text-transform:uppercase; color:var(--muted);">Import Co-Signer Signature (JSON / .json file / PQCC1 QR Frames)</summary>
         <div style="margin-top: 10px; display:flex; flex-direction:column; gap:8px;">
-          <input class="input input--mono" type="file" id="insp-import-file" accept=".json">
-          <textarea class="textarea textarea--mono" id="insp-import-text" rows="3" placeholder='Paste pqcc/quorum-bundle/v1 JSON or wallet/sign.mjs JSON'></textarea>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="chip-btn" type="button" id="insp-cam-btn">Scan Animated QR Camera</button>
+            <span class="micro-label" id="insp-cam-status" style="align-self:center; color:var(--muted);"></span>
+          </div>
+          <video id="insp-cam-video" playsinline muted hidden style="width:100%; max-height:220px; background:var(--ink-deep); object-fit:cover;"></video>
+          <input class="input input--mono" type="file" id="insp-import-file" accept=".json,.txt">
+          <textarea class="textarea textarea--mono" id="insp-import-text" rows="3" placeholder='Paste pqcc/quorum-bundle/v1 JSON, wallet/sign.mjs JSON, or multi-line PQCC1... QR frames'></textarea>
           <div>
             <button class="chip-btn" type="button" id="insp-import-btn">Verify &amp; Merge Signatures</button>
           </div>
@@ -688,6 +711,77 @@ function renderRequestInspector() {
   $('insp-sign-btn').onclick = () => signIntoBucket(req, mode);
   $('insp-copy-digest-btn').onclick = () => copyText(digest, `Copied ${domainTag} digest`);
   $('insp-export-btn').onclick = () => exportBundle(req, mode);
+  $('insp-qr-btn').onclick = () => {
+    const box = $('insp-qr-box');
+    box.hidden = !box.hidden;
+    if (box.hidden) return;
+    const intentStr = encodeCompactIntentQr({
+      chainId: vs.chainId,
+      vault: vs.vault,
+      action: mode === 'execute' ? 'execute' : 'cancel',
+      targetId: req.id,
+      asset: req.asset,
+      symbol: asset?.symbol || 'ASSET',
+      to: req.to,
+      amountRaw: req.amount,
+      deadline: req.deadline,
+      param: vs.param,
+      digest,
+    });
+    const qr = encodeQr(intentStr, { ecLevel: 'M' });
+    $('insp-qr-meta').textContent = `PQCCREQ1 · V${qr.version}-M (${qr.size}×${qr.size} · ${intentStr.length} chars)`;
+    $('insp-qr-svg').innerHTML = renderQrSvg(qr);
+    $('insp-open-airgap-link').href = `airgap.html?intent=${encodeURIComponent(intentStr)}`;
+    $('insp-copy-qr-btn').onclick = () => copyText(intentStr, 'Copied PQCCREQ1 intent QR string');
+  };
+  $('insp-cam-btn').onclick = async () => {
+    if (!('BarcodeDetector' in window) || !navigator.mediaDevices?.getUserMedia) {
+      $('insp-cam-status').textContent = 'Camera BarcodeDetector unavailable in this browser — paste PQCC1 frames or load .json.';
+      return;
+    }
+    const video = $('insp-cam-video');
+    const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
+    const assembler = new PqQrAssembler();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      video.srcObject = stream;
+      video.hidden = false;
+      await video.play();
+      const scan = async () => {
+        if (video.hidden) return;
+        try {
+          const codes = await detector.detect(video);
+          for (const c of codes) {
+            if (!c.rawValue?.startsWith('PQCC1')) continue;
+            const res = assembler.feed(c.rawValue);
+            $('insp-cam-status').textContent = `Captured QR frames: ${res.received}/${res.total}`;
+            if (res.complete) {
+              stream.getTracks().forEach((t) => t.stop());
+              video.hidden = true;
+              const bucket = getSigBucket(req.id, mode);
+              addVerifiedSignatureToList(bucket, {
+                sigObj: { ...res.packet, label: 'Scanned Air-Gap QR' },
+                allowedHashes: mode === 'execute' ? vs.signers : vs.guardians,
+                requiredParam: vs.param,
+                digest,
+                expectedRoleLabel: mode === 'execute' ? 'Signer' : 'Guardian',
+              });
+              renderRequestsList();
+              renderRequestInspector();
+              showAlert('ok', 'Captured animated PQCC1 QR signature and verified with Stylus core WASM!');
+              return;
+            }
+          }
+        } catch {
+          // Wait for next valid frame
+        }
+        requestAnimationFrame(scan);
+      };
+      requestAnimationFrame(scan);
+    } catch (err) {
+      $('insp-cam-status').textContent = `Camera error: ${err.message}`;
+    }
+  };
   $('insp-import-file').onchange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -768,6 +862,35 @@ function signIntoBucket(req, mode) {
   }
 }
 
+function parseExternalSignatures(rawText) {
+  const text = String(rawText || '');
+  // Split strictly on newlines so ASCII spaces inside RFC 9285 Base45 QR payloads are preserved.
+  const lines = text
+    .split(/\r?\n+/)
+    .map((l) => l.replace(/^\s+/, ''))
+    .filter((l) => l.startsWith('PQCC1'));
+  if (lines.length) {
+    const assembler = new PqQrAssembler();
+    let res = null;
+    for (const frame of lines) {
+      res = assembler.feed(frame);
+    }
+    if (!res?.complete) {
+      throw new Error(`Incomplete QR frame sequence: received ${res?.received || 0}/${res?.total || '?'} frames`);
+    }
+    return {
+      meta: { digest: res.packet.digest },
+      items: [{
+        param: res.packet.param,
+        publicKey: res.packet.publicKey,
+        signature: res.packet.signature,
+        label: `Air-Gapped QR (${res.total} frames)`,
+      }],
+    };
+  }
+  return extractSignaturesFromJson(text.trim());
+}
+
 function importIntoBucket(req, mode, rawText) {
   hideAlert();
   try {
@@ -775,7 +898,7 @@ function importIntoBucket(req, mode, rawText) {
     const digest = mode === 'execute' ? req.digest : req.cancelDigest;
     const allowed = mode === 'execute' ? vs.signers : vs.guardians;
     const roleLabel = mode === 'execute' ? 'Signer' : 'Guardian';
-    const parsed = extractSignaturesFromJson(rawText);
+    const parsed = parseExternalSignatures(rawText);
 
     if (parsed.meta?.digest && parsed.meta.digest.toLowerCase() !== digest.toLowerCase()) {
       throw new Error(`Bundle digest (${shortHex(parsed.meta.digest)}) does not match Request #${req.id} (${shortHex(digest)})!`);
@@ -1022,7 +1145,7 @@ async function submitNewRequest() {
     let signatureHex;
     const extRaw = $('req-external-sig').value.trim();
     if (extRaw) {
-      const imported = extractSignaturesFromJson(extRaw);
+      const imported = parseExternalSignatures(extRaw);
       const first = imported.items[0];
       const check = state.wasm.verifySignature({
         param: vs.param,
@@ -1461,6 +1584,41 @@ function bindEvents() {
     renderRequestPreview();
   };
   $('req-sign-submit-btn').onclick = submitNewRequest;
+  $('req-show-qr-btn').onclick = () => {
+    const vs = state.vaultState;
+    const draft = readNewRequestDraft();
+    if (!draft.asset || draft.amount <= 0n || !draft.toValid) {
+      return showAlert('err', 'Fill valid asset, recipient, and amount first to encode an Air-Gap Request QR');
+    }
+    const digest = computeRequestDigest({
+      chainId: vs.chainId,
+      vault: vs.vault,
+      id: vs.requestCount,
+      asset: draft.asset.address,
+      to: draft.to,
+      amount: draft.amount,
+      deadline: draft.deadline,
+    });
+    const intentStr = encodeCompactIntentQr({
+      chainId: vs.chainId,
+      vault: vs.vault,
+      action: 'request',
+      targetId: vs.requestCount,
+      asset: draft.asset.address,
+      symbol: draft.asset.symbol,
+      to: draft.to,
+      amountRaw: draft.amount,
+      deadline: draft.deadline,
+      param: vs.param,
+      digest,
+    });
+    const qr = encodeQr(intentStr, { ecLevel: 'M' });
+    $('req-qr-box').hidden = false;
+    $('req-qr-meta').textContent = `PQCCREQ1 · V${qr.version}-M (${qr.size}×${qr.size} · ${intentStr.length} chars)`;
+    $('req-qr-svg').innerHTML = renderQrSvg(qr);
+    $('req-open-airgap-link').href = `airgap.html?intent=${encodeURIComponent(intentStr)}`;
+    $('req-copy-qr-btn').onclick = () => copyText(intentStr, 'Copied PQCCREQ1 intent QR string');
+  };
   $('req-export-digest-btn').onclick = () => {
     const vs = state.vaultState;
     const draft = readNewRequestDraft();

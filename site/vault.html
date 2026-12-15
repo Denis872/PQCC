@@ -26,6 +26,7 @@
         <a href="#signer">ML-DSA Signer</a>
         <a href="#operations">Operations</a>
         <a href="#boundaries">Boundaries</a>
+        <a href="airgap.html">Air-Gap QR</a>
         <a href="index.html">Overview site ↗</a>
       </nav>
 
@@ -53,7 +54,8 @@
       <a href="#signer"><span>02</span>ML-DSA Signer</a>
       <a href="#operations"><span>03</span>Operations</a>
       <a href="#boundaries"><span>04</span>Boundaries</a>
-      <a href="index.html"><span>05</span>Main site</a>
+      <a href="airgap.html"><span>05</span>Air-Gap QR</a>
+      <a href="index.html"><span>06</span>Main site</a>
     </nav>
     <div class="mobile-menu__bottom">
       <p>ML-DSA keys stay inside<br>this browser tab.</p>
@@ -497,8 +499,11 @@
                 <button class="button button--sand button--square" type="button" id="req-sign-submit-btn">
                   <span>Sign requestDigest &amp; Submit</span>
                 </button>
-                <button class="button button--outline-dark button--square" type="button" id="req-export-digest-btn">
-                  <span>Copy Offline Digest JSON</span>
+                <button class="button button--outline-dark button--square" type="button" id="req-show-qr-btn">
+                  <span>Show Air-Gap Intent QR</span>
+                </button>
+                <button class="chip-btn" type="button" id="req-export-digest-btn">
+                  <span>Copy Digest JSON</span>
                 </button>
               </div>
             </div>
@@ -520,9 +525,20 @@
                 <dl class="verify-box__grid" id="req-verify-grid"></dl>
               </div>
 
+              <div id="req-qr-box" hidden style="margin-top: 16px; padding: 16px; border: 1px solid var(--line); background: #f7f1e5;">
+                <div class="panel-card__head" style="padding-bottom: 10px;">
+                  <span class="micro-label" id="req-qr-meta">Compact PQCCREQ1 QR</span>
+                  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                    <a class="chip-btn" id="req-open-airgap-link" href="airgap.html" target="_blank" rel="noreferrer">Open Offline Signer ↗</a>
+                    <button class="chip-btn" type="button" id="req-copy-qr-btn">Copy PQCCREQ1</button>
+                  </div>
+                </div>
+                <div id="req-qr-svg" style="width:min(100%, 260px); margin:14px auto 0;"></div>
+              </div>
+
               <div class="field" style="margin-top: 16px;">
-                <span class="field__label">Optional External Signer JSON (if not using local WASM seed above)</span>
-                <textarea class="textarea textarea--mono" id="req-external-sig" placeholder='Paste JSON from wallet/sign.mjs: {"param":44,"public_key":"0x...","signature":"0x..."}' spellcheck="false"></textarea>
+                <span class="field__label">Optional External Signer JSON or PQCC1 QR Frames</span>
+                <textarea class="textarea textarea--mono" id="req-external-sig" placeholder='Paste JSON from wallet/sign.mjs or multi-line PQCC1... frames from airgap.html' spellcheck="false"></textarea>
               </div>
 
               <pre class="code-box" id="req-cli-box" hidden style="margin-top: 14px;"></pre>
