@@ -10,9 +10,11 @@ into the repository.
 |---|---|
 | `github-setup.md` | repository creation, branch protection, required secrets |
 | `hosting/` | nginx and systemd configuration for the landing page |
-| `runbooks/` | incident, pause, communication — planned, week 9 |
-| `monitoring/` | alerts on vault events and TVL — planned, week 9 |
-| `deploy/` | deployment procedures per network — planned, week 2 |
+| `runbooks/` | 10 incident response scenarios, timelock/L1 escalation & templates ([ops/runbooks/README.md](runbooks/README.md)) |
+| `monitoring/` | vault event poller, `< 1 min` alert webhook & TVL metrics ([ops/monitoring/README.md](monitoring/README.md)) |
+| `deploy/` | hardware-multisig ceremony & key isolation ([ops/deploy/README.md](deploy/README.md)) |
+| `release/` | CycloneDX 1.5 SBOM & deterministic build manifest verifier ([ops/release/build_manifest.py](release/build_manifest.py)) |
+| `bench/` / `ci/` / `e2e/` | QR size/error benchmarks, CI linters/gates, and Nitro devnode e2e harness |
 
 ## Rules
 

@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, UI, QR, freeze | ~100% | core v1 engineering, Vault UI (`5.4`), Air-Gap QR (`6.4`), reproducible build/SBOM (`8.1`), audit package (`8.2`), and boundaries page (`8.5`) ready; ops (`9.2–9.3`) remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~67% | about 35 of 57 Phase 0 tasks closed and 6 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, UI, QR, freeze, ops | ~100% | core v1 engineering, Vault UI (`5.4`), Air-Gap QR (`6.4`), reproducible build/SBOM (`8.1`), audit package (`8.2`), boundaries page (`8.5`), monitoring (`9.2`), 10 runbooks (`9.3`), and deploy script/multisig (`9.4`) ready |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~70% | about 36 of 57 Phase 0 tasks closed and 8 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -70,6 +70,11 @@ internal estimate, not a certified metric:
   hash verifier ([ops/release/build_manifest.py](ops/release/build_manifest.py)), full audit dossier with
   known limitations ([docs/audit-package.md](docs/audit-package.md)), and standalone Protection
   Boundaries page ([site/boundaries.html](site/boundaries.html)).
+- **Operations & Deploy (`9.2` / `9.3` / `9.4`).** Real-time event monitor & TVL reporter with
+  failover RPC and `< 1 min` alert SLA ([ops/monitoring/monitor.mjs](ops/monitoring/monitor.mjs)),
+  10 incident runbook scenarios & partner templates ([ops/runbooks/README.md](ops/runbooks/README.md)),
+  and Foundry/hardware-multisig deployment ceremony ([contracts/script/DeployProtocol.s.sol](contracts/script/DeployProtocol.s.sol),
+  [ops/deploy/README.md](ops/deploy/README.md)).
 - **CI.** Formatting, clippy, Rust and Solidity tests, gas snapshot regression
   gate (`contracts/.gas-snapshot`, +5% limit via `ops/ci/check_gas_snapshot.py`),
   `liboqs` differential suite, security scans, and the devnode scenario;
@@ -83,7 +88,7 @@ internal estimate, not a certified metric:
   [threat model v3](docs/threat-model.md) and [gas optimisation (`7.3`)](docs/reports/gas-optimization.md)
   (−20.3% combined withdrawal median, −15% on end-to-end withdrawal tests) are complete.
 - **Gate 0:** two independent audits and three signed LOIs; final `v1.0.0-rc1` tag push and legal counsel review on [site/boundaries.html](site/boundaries.html).
-- **Ops:** monitoring & anomaly alerts (`9.2`), incident runbooks (`9.3`), deploy multisig (`9.4`), and the Arbitrum One launch with limits.
+- **Ops & Launch (`Gate 0`):** live partner incident rehearsal (`11.3`), signed `v1.0.0-rc1` freeze (`8.1`), 2 external audits (`8.3`), 3 LOIs (`8.4`), and the Arbitrum One launch with limits.
 - **Phase 2:** M-of-N v2, policy engine, further integrations.
 
 The critical path is no longer the contract code: it is the audits and the LOIs.
@@ -105,7 +110,7 @@ without three LOIs.
 | `verifier/` | ML-DSA core, three Stylus crates (44/65/87), fuzz & liboqs diff harnesses | working on devnode and diff CI; Sepolia blocked |
 | `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; UI (`site/vault.html`) and Air-Gap QR (`site/airgap.html`) integrated |
 | `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |
-| `ops/` | deployment, monitoring, runbooks, release & benchmark CI scripts | CI, deploy, QR bench (`ops/bench/measure_qr.py`) & SBOM/freeze (`ops/release/build_manifest.py`) exist; monitoring/runbooks empty |
+| `ops/` | deployment, monitoring, runbooks, release & benchmark CI scripts | CI, monitoring (`monitor.mjs`), 10 runbooks (`ops/runbooks/`), multisig deploy guide (`ops/deploy/`), QR bench (`ops/bench/measure_qr.py`) & SBOM/freeze (`ops/release/build_manifest.py`) ready |
 | `docs/` | specifications, analysis, decisions, audit dossier and reports | maintained |
 | `site/` | landing page, Vault console (`vault.html`), offline QR signer (`airgap.html`), boundaries (`boundaries.html`) | working |
 | `build_parts/` | Python scripts that rebuild the decision register | working |
