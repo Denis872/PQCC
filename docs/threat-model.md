@@ -89,7 +89,7 @@ PQCC v1 — некастодиальное хранилище ([PqVault.sol](../
 | `V-4` | **Зависший бюджет при истечении `deadline` / `TransferFailed` (`F-04`, Medium)** | Просроченная или заблокированная на приём заявка держит бюджет `PqPolicy` без `2/3` гардианов | **Закрыто в `7.5`:** запрет `deadline <= executeAfter` в `requestWithdrawal` и permissionless `expireWithdrawal(id)` после `deadline` | Низкий |
 | `V-5` | Вывод на `address(this)` / дубли в `assets` / переполнение `PqFee` (`F-05`, `F-06`) | Вывод ERC-20 на сам vault превращает средства в `unsolicited`; `fee * elapsed * balance` на supply `> 2^220` ревертит `executeWithdrawal` | **Закрыто в `7.5`:** запрет `to == address(this)`, дедупликация `assets`, проверка `code.length > 0`/`data.length >= 32` в переводах, 512-битное деление в `PqFee._pending` | Очень низкий |
 | `V-6` | Reentrancy при выводе ETH/ERC-20 | Реентрантный вызов `executeWithdrawal`, `requestWithdrawal` или `claimFee` | `_locked` + CEI (обновление `requestCount` до `policy.reserve`, `request.executed`, `balanceOf`, `fee.consume` до внешних переводов) | Очень низкий |
-| `V-7` | Revert в `ERC-1271` при падении внешнего `verifier` (`F-09`) | Низкий лимит газа при `staticcall` в `isValidSignature` может вызвать revert внутри `verifier.verify` вопреки EIP-1271 | **Закрыто в `7.5`:** `try/catch` в `_verifySignerEntry` возвращает `false` (`0xffffffff` из `isValidSignature`) даже при revert верификатора | Очень низкий |
+| `V-7` | Revert в `ERC-1271` при падении внешнего `verifier` (`F-09`) | Низкий лимит газа при `staticcall` в `isValidSignature` может вызвать revert внутри `verifier.verify` вопреки EIP-1271 | **Закрыто в `7.5` + fork-интеграции:** `try/catch` в `_verifySignerEntry` возвращает `0xffffffff`, а перегрузка `isValidSignature(bytes,bytes)` (`0x20c13b0b`) проверена на живом `Safe v1.4.1` на Arbitrum One | Очень низкий |
 
 ### 4.3 Гардианы и Recovery (`7.2` — ключевой вектор)
 
@@ -171,6 +171,6 @@ PQCC v1 — некастодиальное хранилище ([PqVault.sol](../
 | `V-1` (`F-01`), `V-2` (`F-02`), `V-3` (`F-03`), `V-4` (`F-04`) | Устранение в коде и регрессионные тесты (обязательно до аудита) | **Закрыто в 7.5** |
 | `V-5`, `V-7`, `G-2`, `K-6`, `P-1`, `P-3` (`F-05`..`F-10`) | Усиление валидаций, 512-бит `PqFee`, `abi.rs`/`pq_zeroize`, `deny.toml`, `wallet clippy` | **Закрыто в 7.5** (`deny.toml` проверяется в `security.yml` после push) |
 | `ST-1`, `ST-2`, `G-1`, `G-4`, `A-3`, `R-2` | Мониторинг `RecoveryInitiated`, `FeeDeferred`, статуса кэша и `program_expiry` | **9.2** и **9.3** |
-| `A-1`, `A-2`, `A-4` | Интеграционные форк-тесты с реальными Arbitrum One USDC/ARB | **Fork-тесты** (`contracts/test/fork/`) |
+| `A-1`, `A-2`, `A-4` | Интеграционные форк-тесты с реальными Arbitrum One USDC/ARB | **Закрыто в [ArbitrumFork.t.sol](../contracts/test/fork/ArbitrumFork.t.sol)** (+ ночной [fork.yml](../.github/workflows/fork.yml)) |
 
 **Подпись (DoD 7.2 / 7.5):** модель угроз v3 проверена против фактического кода и отчёта внутреннего ревью [security-review.md](reports/security-review.md) после исправлений `7.5`; готова к оптимизации газа `7.3` и включению в пакет аудита `8.2` — `security, lead (15.12.2026)`.

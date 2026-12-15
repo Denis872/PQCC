@@ -1,0 +1,37 @@
+name: fork
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "contracts/src/**"
+      - "contracts/test/fork/**"
+      - ".github/workflows/fork.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arbitrum-one-fork:
+    name: arbitrum one fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Run Arbitrum One fork tests
+        working-directory: contracts
+        env:
+          ARBITRUM_ONE_RPC_URL: ${{ vars.ARBITRUM_ONE_RPC_URL || 'https://arb1.arbitrum.io/rpc' }}
+        run: forge test --match-path "test/fork/*" -vv

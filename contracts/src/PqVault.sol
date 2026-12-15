@@ -27,6 +27,7 @@ contract PqVault is IERC1271 {
     bytes32 public constant DOMAIN_ERC1271 = keccak256("PQCC/v1/erc1271");
 
     bytes4 private constant _ERC1271_MAGIC = IERC1271.isValidSignature.selector;
+    bytes4 private constant _SAFE_1271_MAGIC = bytes4(0x20c13b0b);
     bytes4 private constant _ERC1271_INVALID = 0xffffffff;
     uint8 private constant _UNLOCKED = 1;
     uint8 private constant _LOCKED = 2;
@@ -415,6 +416,12 @@ contract PqVault is IERC1271 {
     ///      instead of reverting, matching EIP-1271 and Safe contract-signature checks.
     function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
         return _verifyEncodedQuorum(erc1271Digest(hash), signature) ? _ERC1271_MAGIC : _ERC1271_INVALID;
+    }
+
+    /// @notice Legacy Safe (v1.1-v1.4) `ISignatureValidator.isValidSignature(bytes,bytes)` overload.
+    /// @dev Hashes raw `data` to align with `erc1271Digest(keccak256(data))` and returns `0x20c13b0b` on valid quorum.
+    function isValidSignature(bytes calldata data, bytes calldata signature) external view returns (bytes4) {
+        return _verifyEncodedQuorum(erc1271Digest(keccak256(data)), signature) ? _SAFE_1271_MAGIC : _ERC1271_INVALID;
     }
 
     /// @notice Digest one current signer authorizes to create a withdrawal request.

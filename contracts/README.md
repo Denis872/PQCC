@@ -62,11 +62,13 @@ timelock thresholds, guardian cancellation, permissionless `expireWithdrawal` af
 deadline, per-asset spend limits (`PqPolicy`), pro-rata custody fee accrual
 (`PqFee`, 0–25 bps, capped at remaining balance with non-blocking fallback to
 `claimableFee`), guardian recovery with owner veto, deterministic deployment
-(`PqVaultFactory`), ERC-1271 signature validation (`isValidSignature` over
-`erc1271Digest(hash)`, encoding `abi.encode(publicKeys, signatures)`), and stateful
-Foundry invariant tests (`test/invariant/PqVaultInvariant.t.sol`, verified for
-1,000,000 calls under `FOUNDRY_PROFILE=deep`).
+(`PqVaultFactory`), ERC-1271 signature validation (`isValidSignature(bytes32,bytes)`
+returning `0x1626ba7e` and Safe v1.1–v1.4 `isValidSignature(bytes,bytes)` overload
+returning `0x20c13b0b`, over `erc1271Digest(hash)` with `abi.encode(publicKeys, signatures)`),
+stateful Foundry invariant tests (`test/invariant/PqVaultInvariant.t.sol`, verified for
+1,000,000 calls under `FOUNDRY_PROFILE=deep`), and Arbitrum One fork integration tests
+(`test/fork/ArbitrumFork.t.sol` covering live Circle `USDC` blacklisting/unblacklisting,
+`ARB`, and `Safe v1.4.1`; skipped offline unless `ARBITRUM_ONE_RPC_URL` is set).
 
-Planned: fork tests with real Arbitrum One USDC/ARB.
 The reasoning is in [docs/adr/0006-vault-architecture.md](../docs/adr/0006-vault-architecture.md)
 and the three decision records it points to.

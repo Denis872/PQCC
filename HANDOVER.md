@@ -20,13 +20,13 @@
   отчёт внутреннего security-ревью ([security-review.md](docs/reports/security-review.md): 0 Critical, все `F-01`..`F-10` закрыты/смягчены в `7.5`),
   отчёт оптимизации газа ([gas-optimization.md](docs/reports/gas-optimization.md): −20.27% к медиане `request + execute` в `7.3`)
   и утверждённая [модель угроз v3](docs/threat-model.md).
-- **Оценка:** v1 engineering — около **95%**, Phase 0 / Gate 0 — около **60%**,
+- **Оценка:** v1 engineering — около **96%**, Phase 0 / Gate 0 — около **60%**,
   публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
   [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
 - **Главный блокер:** не код, а **два аудита**, **три LOI**
   и заблокированный Sepolia-деплой (пауза Stylus-активаций).
-- **Следующие шаги по коду:** `contracts/test/fork/` (реальные USDC/ARB), UI кошелька (`5.4`)
-  и air-gapped QR (`6.4`); по треку фриза и аудитов — `8.1`..`8.4`.
+- **Следующие шаги по коду:** UI кошелька (`5.4`) и air-gapped QR (`6.4`);
+  по треку фриза и аудитов — `8.1`..`8.4`.
 
 ## 1. Границы, которые нельзя нарушать
 
@@ -52,21 +52,21 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | Слой | Что уже есть | Чего ещё нет |
 |---|---|---|
 | Верификатор | ML-DSA-44/65/87 на общем Rust-ядре, три Stylus-крейта, KAT/ACVP, fuzz/mutation (`core/tests/fuzz.rs`), изолированные `fuzz/` и `diff-liboqs/` (прогон `diff-liboqs.yml` на Linux CI зелёный), размер 15 763 / 16 282 / 16 428 Б, газ 373 571 / 559 011 / 856 210 на devnode | Sepolia-деплой и формальный перезамер |
-| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, авторизованный вывод 2/3, timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps, recovery, ERC-1271 (`isValidSignature` + Safe), инварианты (1M вызовов в `deep`), оптимизация газа `7.3` (−20.27% к медиане `request+execute`), обновлённый `contracts/.gas-snapshot` (97 тестов) | fork-тесты |
+| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, авторизованный вывод 2/3, timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps, recovery, ERC-1271 (`0x1626ba7e` + Safe `0x20c13b0b`), инварианты (1M вызовов в `deep`), оптимизация газа `7.3`, **Arbitrum One fork-тесты** (USDC/ARB/Safe v1.4.1/blacklist), `contracts/.gas-snapshot` (98 тестов) | — (ядро + fork готовы) |
 | Кошелёк | Rust/WASM-ядро подписанта (`pq_zeroize`, zero clippy warnings), ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM | браузерная страница vault, QR, сбор подписей |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи (`devnode.sh` обновлён под `requestDigest` для `F-01`) | исполнение после timelock на цепи (Nitro не умеет двигать время) |
-| CI | `pr.yml` (+ gas snapshot gate `+5%` и `wallet` fmt/clippy), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `deploy-sepolia.yml`, `diff-liboqs.yml`; `cargo-stylus` и `liboqs 0.15.0` кэшируются | freeze/SBOM, мониторинг |
+| CI | `pr.yml` (+ gas snapshot gate `+5%` и `wallet` fmt/clippy), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `fork.yml` (ночной Arbitrum One форк), `deploy-sepolia.yml`, `diff-liboqs.yml`; `cargo-stylus` и `liboqs 0.15.0` кэшируются | freeze/SBOM, мониторинг |
 | Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `gas-optimization` (`7.3`) | audit package |
 | Gate 0 | 3 критерия из 6: размер, газ, стоимость вывода (на devnode) | Sepolia, два аудита, три LOI |
 
 **Числа, на которые можно ссылаться:**
 
-- `forge test`: **98 тестов** (19 policy + 32 vault + 16 recovery + 15 ERC-1271/Safe + 14 fee + 1 scenario + 1 stateful invariant).
+- `forge test`: **105 тестов** (19 policy + 32 vault + 16 recovery + 16 ERC-1271/Safe + 14 fee + 1 scenario + 1 stateful invariant + 6 Arbitrum One fork-тестов, пропускаемых без `ARBITRUM_ONE_RPC_URL`).
 - E2E, run #18/#19: исполнение платежа 804 096 газа, отмена 778 377,
   `recovery-init` 816 172, `recovery-veto` 390 795; из них 373 571 — проверка
   ML-DSA-44, остальное — состояние хранилища. До прогрева кэша было 62.2M/62.1M.
-- `PqVault` runtime **12 830 Б**, initcode **20 324 Б**; `PqVaultFactory` runtime **21 974 Б** (запас **2 602 Б** до лимита 24 576 Б).
-- Оптимизация `7.3`: `requestWithdrawal` median `157 886` (−15.06%), `executeWithdrawal` median `98 429` (−27.40%), `test_withdraw_executes_with_quorum` `372 587` (−15.04%).
+- `PqVault` runtime **12 976 Б**, initcode **20 470 Б**; `PqVaultFactory` runtime **22 120 Б** (запас **2 456 Б** до лимита 24 576 Б).
+- Оптимизация `7.3`: `test_withdraw_executes_with_quorum` `372 763` (−15.00%), `test_withdrawal_below_threshold_has_no_timelock` `361 382` (−15.41%).
 - `cargo-stylus` в CI кэшируется; e2e run #19 занял 1 мин 48 с вместо 5:42.
 
 ## 3. Что реализовано и как это устроено
@@ -109,20 +109,24 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
   окна — фиксированные bucket'ы, не rolling. Конструктор требует ненулевые
   лимиты, `txLimit <= dailyLimit / 2`, `dailyLimit <= monthlyLimit <= type(uint192).max`,
   и уникальность активов.
-- **ERC-1271:** `isValidSignature(bytes32 hash, bytes signature)` проверяет
-  кворум текущих подписантов над `erc1271Digest(hash)` (`DOMAIN_ERC1271`,
+- **ERC-1271:** `isValidSignature(bytes32 hash, bytes signature)` (EIP-1271,
+  возвращает `0x1626ba7e`) и `isValidSignature(bytes data, bytes signature)`
+  (legacy Safe v1.1–v1.4 `0x20c13b0b`, хеширует `data` через `keccak256(data)`)
+  проверяют кворум текущих подписантов над `erc1271Digest(hash)` (`DOMAIN_ERC1271`,
   `block.chainid`, `address(this)`, `hash`); `signature` кодируется как
   `abi.encode(bytes[] publicKeys, bytes[] signatures)`. На битом вводе,
-  провале кворума или реверте верификатора возвращает `0xffffffff`, не ревертит.
+  провале кворума или реверте верификатора возвращают `0xffffffff`, не ревертят.
 - **Тесты:** `contracts/test/PqVault.t.sol` (32),
   `contracts/test/PqRecovery.t.sol` (16), `contracts/test/PqPolicy.t.sol` (19),
-  `contracts/test/PqErc1271.t.sol` (15, включая интеграцию с Safe),
+  `contracts/test/PqErc1271.t.sol` (16, включая интеграцию с Safe и `0x20c13b0b`),
   `contracts/test/PqFee.t.sol` (14, включая 512-битный расчёт и отказные сценарии),
   `contracts/test/Scenario.t.sol` (1 сквозной сценарий с veto и успешным recovery),
   `contracts/test/invariant/PqVaultInvariant.t.sol` + `PqVaultHandler.sol` (stateful-инварианты
   учёта балансов, комиссий `10 bps`, кворума, timelock, монотонности nonce, закрытых заявок,
   лимитов policy, `expireWithdrawal`, recovery, ERC-1271 и адверсарных атак; 256×500 по умолчанию и
-  2000×500 = 1 000 000 вызовов в `FOUNDRY_PROFILE=deep`).
+  2000×500 = 1 000 000 вызовов в `FOUNDRY_PROFILE=deep`),
+  `contracts/test/fork/ArbitrumFork.t.sol` (6 форк-тестов Arbitrum One: Circle USDC +
+  `blacklist`/`unBlacklist`, ARB и реальный `Safe v1.4.1`; пропускаются офлайн, если не задан `ARBITRUM_ONE_RPC_URL`).
 
 ### 3.2 Верификатор и кошелёк
 
@@ -155,7 +159,7 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 
 ### 4.1 До аудита (P0)
 
-Неделя 7 (`7.1`..`7.5`) закрыта полностью; следующий рубеж — заморозка `8.1`, аудит-пакет `8.2` и fork-тесты (`4.2`).
+Неделя 7 (`7.1`..`7.5`) и Arbitrum One fork-тесты (`contracts/test/fork/`) закрыты; следующий рубеж — UI/QR (`4.2`), заморозка `8.1` и аудит-пакет `8.2`.
 
 ### 4.2 Продукт (P1)
 
@@ -163,7 +167,6 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 |---|---|---|
 | 5.4 | **UI кошелька** | Депозит, список заявок, сбор подписей; демо на Sepolia. Сейчас есть только лендинг и demo подписи/проверки. |
 | 6.4 | **Air-gapped QR** | Измерить число кадров и время для ML-DSA-44 и 87; QR-обмен ещё не реализован. Если неудобно — зафиксировать fallback на съёмный носитель. |
-| — | **Fork-тесты** | `contracts/test/fork/` пуст; нужны реальные USDC/ARB: блэклист, поведение ERC-20. |
 
 ### 4.3 Gate 0, аудит и запуск
 
@@ -210,7 +213,8 @@ W-06 в реестре остаётся в работе.
 ```powershell
 # Контракты (Windows/Linux, Foundry)
 cd contracts
-forge test                 # 98 тестов (включая 128k инвариант-вызовов в default)
+forge test                 # 99 unit/invariant + 6 skipped fork без ARBITRUM_ONE_RPC_URL
+$env:ARBITRUM_ONE_RPC_URL='https://arb1.arbitrum.io/rpc'; forge test --match-path "test/fork/*"  # 6 live Arbitrum One fork-тестов
 forge snapshot --no-match-path "test/{invariant,fork}/*" --snap .gas-snapshot.current
 python ../ops/ci/check_gas_snapshot.py --baseline .gas-snapshot --current .gas-snapshot.current --max-regression-pct 5.0
 $env:FOUNDRY_PROFILE='deep'; forge test --match-path test/invariant/PqVaultInvariant.t.sol  # 1 000 000 вызовов
@@ -291,12 +295,13 @@ node sign.mjs --param 44 --seed <seed> --digest <digest>
 | [contracts/test/PqVault.t.sol](contracts/test/PqVault.t.sol) | 32 vault-теста |
 | [contracts/test/PqRecovery.t.sol](contracts/test/PqRecovery.t.sol) | 16 recovery-тестов |
 | [contracts/test/PqPolicy.t.sol](contracts/test/PqPolicy.t.sol) | 19 policy-тестов, включая месячное окно и cross-window `release` |
-| [contracts/test/PqErc1271.t.sol](contracts/test/PqErc1271.t.sol) | 15 тестов ERC-1271 и интеграции с Safe |
+| [contracts/test/PqErc1271.t.sol](contracts/test/PqErc1271.t.sol) | 16 тестов ERC-1271 (`0x1626ba7e` / `0x20c13b0b`) и интеграции с Safe |
 | [contracts/test/PqFee.t.sol](contracts/test/PqFee.t.sol) | 14 тестов `PqFee` и неблокирующего списания |
 | [contracts/test/Scenario.t.sol](contracts/test/Scenario.t.sol) | сквозной сценарий с policy, recovery, veto |
 | [contracts/test/invariant/PqVaultInvariant.t.sol](contracts/test/invariant/PqVaultInvariant.t.sol) | инварианты на ≥10⁶ вызовов (`deep`-профиль) |
 | [contracts/test/invariant/PqVaultHandler.sol](contracts/test/invariant/PqVaultHandler.sol) | handler + адверсарные проверки для инвариантов |
-| [contracts/.gas-snapshot](contracts/.gas-snapshot) | базовый gas snapshot для 97 Foundry-тестов (`test/{invariant,fork}/*` исключены) |
+| [contracts/test/fork/ArbitrumFork.t.sol](contracts/test/fork/ArbitrumFork.t.sol) | 6 форк-тестов Arbitrum One (`USDC` blacklist, `ARB`, `Safe v1.4.1`) |
+| [contracts/.gas-snapshot](contracts/.gas-snapshot) | базовый gas snapshot для 98 Foundry-тестов (`test/{invariant,fork}/*` исключены) |
 | [ops/ci/check_gas_snapshot.py](ops/ci/check_gas_snapshot.py) | CI-гейт: падение при росте газа >5%, отчёт об оптимизациях |
 | [verifier/core/tests/fuzz.rs](verifier/core/tests/fuzz.rs) | детерминированный PRNG fuzz, граничные длины и мутации подписей (`PQCC_FUZZ_CASES`) |
 | [verifier/fuzz/Cargo.toml](verifier/fuzz/Cargo.toml) | изолированный workspace с `cargo-fuzz` (`libFuzzer`) таргетами |
@@ -321,16 +326,18 @@ docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
 (Stylus-верификатор ML-DSA, Solidity-vault). Цель и границы — в GOAL.md:
 никакого токена, кастоди, owner/pause/proxy, обещаний доходности.
 
-Состояние на 15.12.2026: Phase 0 в работе (~60% по задачам, v1 engineering ~95%);
+Состояние на 15.12.2026: Phase 0 в работе (~60% по задачам, v1 engineering ~96%);
 верификаторы (ACVP, fuzz и 10⁶ diff против liboqs), vault, policy, PqFee (0–25 bps),
-recovery, ERC-1271 (+ Safe), инварианты (1M вызовов в deep), gas snapshot gate (+5% в pr.yml),
-внутреннее ревью 7.1 + фиксы 7.5 + оптимизация газа 7.3 (−20.27% к медиане вывода),
-threat model v3, WASM-подписант (pq_zeroize, 0 warnings) и e2e на Nitro готовы;
-98 Foundry-тестов (97 в .gas-snapshot); Gate 0 открыт (3/6), аудиты 0/2, LOI 0/3, Sepolia заблокирован.
+recovery, ERC-1271 (+ Safe 0x20c13b0b), инварианты (1M вызовов в deep), Arbitrum One
+fork-тесты (USDC/blacklist/ARB/Safe v1.4.1 + fork.yml), gas snapshot gate (+5% в pr.yml),
+внутреннее ревью 7.1 + фиксы 7.5 + оптимизация газа 7.3, threat model v3,
+WASM-подписант (pq_zeroize, 0 warnings) и e2e на Nitro готовы;
+105 Foundry-тестов (98 в .gas-snapshot, 1 deep invariant, 6 fork); Gate 0 открыт (3/6),
+аудиты 0/2, LOI 0/3, Sepolia заблокирован.
 
 Следующие шаги по приоритету:
-1) fork-тесты реальных USDC/ARB (contracts/test/fork) и/или UI/QR (5.4 / 6.4);
-2) подготовка заморозки 8.1 и пакета аудита 8.2 (после готовности UI/QR и fork-тестов).
+1) 5.4 UI кошелька и 6.4 air-gapped QR;
+2) подготовка заморозки v1.0.0-rc1 (8.1), пакета аудита (8.2) и мониторинга/runbooks (9.2–9.3).
 Параллельно 5.4 UI и 6.4 QR; тариф/получатель для PqFee (W-06) выбираются до запуска.
 Не начинай Phase 2 до Gate 1.
 

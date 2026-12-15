@@ -330,6 +330,22 @@ contract PqErc1271Test is Test {
         assertEq(vault.isValidSignature(hash, sig), INVALID);
     }
 
+    function test_legacy_safe_1271_bytes_overload() public view {
+        bytes memory data = abi.encodePacked("safe-tx-payload");
+        bytes32 digest = vault.erc1271Digest(keccak256(data));
+        bytes memory sig = _encodePair(pkA, pkB, digest);
+
+        (bool ok, bytes memory ret) =
+            address(vault).staticcall(abi.encodeWithSignature("isValidSignature(bytes,bytes)", data, sig));
+        assertTrue(ok);
+        assertEq(abi.decode(ret, (bytes4)), bytes4(0x20c13b0b));
+
+        (bool badOk, bytes memory badRet) =
+            address(vault).staticcall(abi.encodeWithSignature("isValidSignature(bytes,bytes)", data, hex"1234"));
+        assertTrue(badOk);
+        assertEq(abi.decode(badRet, (bytes4)), INVALID);
+    }
+
     // -------------------------------------------------------- Safe integration
 
     function test_safe_owned_by_vault_executes_tx() public {

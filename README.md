@@ -23,7 +23,7 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, e2e | ~95% | weeks 1–7 complete (`7.5` fixes and `7.3` gas opt done); UI/QR and fork tests remain |
+| v1 engineering: contracts, verifier, signer, e2e | ~96% | weeks 1–7 and Arbitrum One fork tests complete; browser vault UI (`5.4`) and air-gapped QR (`6.4`) remain |
 | Phase 0 / Gate 0: engineering + audit + design partners | ~60% | about 33 of 57 Phase 0 tasks closed and 3 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
@@ -46,10 +46,12 @@ internal estimate, not a certified metric:
   2/3 ML-DSA quorum, 48-hour timelock above the per-asset threshold, guardian
   cancellation, per-asset transaction/24-hour/30-day limits, pro-rata custody
   fees (`PqFee`, 0–25 bps, non-blocking), guardian recovery with a seven-day
-  delay and owner veto, and ERC-1271 (`isValidSignature` over `erc1271Digest`)
-  tested with Safe contract-signature flows. 98 Foundry tests (including 97
-  unit/regression tests covered by `contracts/.gas-snapshot` and the stateful
-  invariant suite in `FOUNDRY_PROFILE=deep`) cover the contracts.
+  delay and owner veto, and ERC-1271 (`isValidSignature(bytes32,bytes)` + Safe v1.3/v1.4
+  `0x20c13b0b` overload over `erc1271Digest`) tested with both local and live
+  Arbitrum One Safe v1.4.1 flows. 105 Foundry tests (98 unit/regression tests in
+  `contracts/.gas-snapshot`, stateful invariants in `FOUNDRY_PROFILE=deep`, and
+  6 Arbitrum One fork tests for live `USDC` blacklisting, `ARB`, and `Safe v1.4.1`)
+  cover the contracts.
 - **Factory.** CREATE2 deployment with pinned verifier addresses and a shared
   configuration struct.
 - **Signer.** Rust/WASM signer core, ABI smoke test, and the same E2E run with
@@ -65,7 +67,6 @@ internal estimate, not a certified metric:
 
 ### Still open
 
-- **Contracts:** fork tests with real USDC/ARB.
 - **Verifier:** Sepolia deployment and formal remeasurement when Stylus activations return.
 - **Wallet/UI:** the browser page for deposits, requests and quorum collection,
   and the air-gapped QR flow.
@@ -93,7 +94,7 @@ without three LOIs.
 
 | Path | Contents | Status |
 |---|---|---|
-| `contracts/` | Solidity: vault, factory, policy, fee, recovery, ERC-1271 | core contracts + 1M-call invariants working, 98 tests |
+| `contracts/` | Solidity: vault, factory, policy, fee, recovery, ERC-1271 | core contracts, 1M-call invariants & Arbitrum fork tests, 105 tests |
 | `verifier/` | ML-DSA core, three Stylus crates (44/65/87), fuzz & liboqs diff harnesses | working on devnode and diff CI; Sepolia blocked |
 | `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; browser vault UI and QR pending |
 | `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |
