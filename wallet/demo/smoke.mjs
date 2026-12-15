@@ -56,3 +56,8 @@ memory()[e.pq_digest_offset()] ^= 0xff;
 const verdict = e.pq_verify(44, 1312, 2420);
 if (verdict !== 1) throw new Error(`tampered digest was not rejected: ${verdict}`);
 console.log('tampered digest: rejected');
+
+e.pq_zeroize();
+const zeroSeed = read(e.pq_seed_offset(), 32);
+if (!zeroSeed.every((b) => b === 0)) throw new Error('pq_zeroize did not wipe seed');
+console.log('zeroize: ok');

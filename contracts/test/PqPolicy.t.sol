@@ -100,8 +100,8 @@ contract PqPolicyTest is Test {
     // ---------------------------------------------------------------- releasing
 
     function test_release_returns_budget() public {
-        policy.reserve(ETH, TX_LIMIT);
-        policy.release(ETH, TX_LIMIT);
+        (uint64 dStart, uint64 mStart) = policy.reserve(ETH, TX_LIMIT);
+        policy.release(ETH, TX_LIMIT, dStart, mStart);
 
         (uint256 daily,) = policy.remaining(ETH);
         assertEq(daily, DAILY_LIMIT);
@@ -109,13 +109,40 @@ contract PqPolicyTest is Test {
     }
 
     function test_release_saturates_at_zero() public {
-        policy.reserve(ETH, TX_LIMIT);
-        // A cancellation after the window rolled over must not underflow the counter.
+        (uint64 dStart, uint64 mStart) = policy.reserve(ETH, TX_LIMIT);
+        // A cancellation after the daily window rolled over must not touch the next daily bucket.
         _warp(24 hours + 1);
-        policy.release(ETH, TX_LIMIT);
+        policy.release(ETH, TX_LIMIT, dStart, mStart);
 
-        (uint256 daily,) = policy.remaining(ETH);
+        (uint256 daily, uint256 monthly) = policy.remaining(ETH);
         assertEq(daily, DAILY_LIMIT);
+        assertEq(monthly, MONTHLY_LIMIT);
+    }
+
+    function test_release_does_not_inflate_new_window() public {
+        // Day 0 reserve in bucket d0/m0.
+        (uint64 d0, uint64 m0) = policy.reserve(ETH, TX_LIMIT);
+
+        // Day 1: new daily bucket starts, reserve full daily limit.
+        _warp(24 hours + 1);
+        for (uint256 i; i < 10; ++i) {
+            policy.reserve(ETH, TX_LIMIT);
+        }
+        (uint256 dailyBefore,) = policy.remaining(ETH);
+        assertEq(dailyBefore, 0);
+
+        // Releasing Day 0 reservation must refund monthly (same 30d window) but NOT Day 1 daily.
+        policy.release(ETH, TX_LIMIT, d0, m0);
+        (uint256 dailyAfter, uint256 monthlyAfter) = policy.remaining(ETH);
+        assertEq(dailyAfter, 0);
+        assertEq(monthlyAfter, MONTHLY_LIMIT - 10 * TX_LIMIT);
+
+        // Month 2: releasing Month 1 reservation must NOT refund Month 2.
+        _warp(30 days + 1);
+        policy.reserve(ETH, TX_LIMIT);
+        policy.release(ETH, TX_LIMIT, d0, m0);
+        (, uint256 monthlyNew) = policy.remaining(ETH);
+        assertEq(monthlyNew, MONTHLY_LIMIT - TX_LIMIT);
     }
 
     // ------------------------------------------------------------------ access
@@ -129,7 +156,7 @@ contract PqPolicyTest is Test {
     function test_only_vault_releases() public {
         vm.prank(address(0xBEEF));
         vm.expectRevert(PqPolicy.NotVault.selector);
-        policy.release(ETH, 1 ether);
+        policy.release(ETH, 1 ether, 0, 0);
     }
 
     function test_unknown_asset() public {
@@ -160,6 +187,34 @@ contract PqPolicyTest is Test {
         uint256[] memory txLimits = new uint256[](2);
         vm.expectRevert(PqPolicy.InvalidConfig.selector);
         new PqPolicy(address(this), _assets(), txLimits, _one(DAILY_LIMIT), _one(MONTHLY_LIMIT));
+    }
+
+    function test_rejects_limits_above_uint192_max() public {
+        uint256 over = uint256(type(uint192).max) + 1;
+        vm.expectRevert(PqPolicy.InvalidConfig.selector);
+        new PqPolicy(address(this), _assets(), _one(1), _one(2), _one(over));
+
+        // Passing max uint256 txLimit must revert cleanly with InvalidConfig, not panic overflow.
+        vm.expectRevert(PqPolicy.InvalidConfig.selector);
+        new PqPolicy(address(this), _assets(), _one(type(uint256).max), _one(10), _one(10));
+    }
+
+    function test_rejects_duplicate_assets() public {
+        address[] memory dupAssets = new address[](2);
+        dupAssets[0] = ETH;
+        dupAssets[1] = ETH;
+        uint256[] memory txs = new uint256[](2);
+        txs[0] = TX_LIMIT;
+        txs[1] = TX_LIMIT;
+        uint256[] memory days_ = new uint256[](2);
+        days_[0] = DAILY_LIMIT;
+        days_[1] = DAILY_LIMIT;
+        uint256[] memory months_ = new uint256[](2);
+        months_[0] = MONTHLY_LIMIT;
+        months_[1] = MONTHLY_LIMIT;
+
+        vm.expectRevert(PqPolicy.InvalidConfig.selector);
+        new PqPolicy(address(this), dupAssets, txs, days_, months_);
     }
 
     // ---------------------------------------------------------------- helpers

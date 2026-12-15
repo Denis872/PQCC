@@ -1,7 +1,7 @@
 # Отчёт: внутреннее security-ревью v1 (задача 7.1)
 
-**Дата:** 15.12.2026 · **Базовый коммит:** `b3c353e` · **Задача:** [docs/dev-plan.md](../dev-plan.md) §5.2, шаг `7.1`
-**Итог:** критических уязвимостей кражи средств без кворума не обнаружено (**0 Critical**), однако выявлена **1 High** (permissionless-исчерпание лимитов `PqPolicy`), **3 Medium** и **6 Low/Operational** находок. Все High и Medium находки подлежат закрытию в задаче **7.5** до заморозки кода (`8.1`) и внешнего аудита (`8.3`).
+**Дата ревью:** 15.12.2026 · **Базовый коммит ревью:** `b3c353e` · **Закрытие находок:** задача `7.5` (15.12.2026) · **Задача:** [docs/dev-plan.md](../dev-plan.md) §5.2, шаги `7.1` / `7.5`
+**Итог:** критических уязвимостей кражи средств без кворума не обнаружено (**0 Critical**). Выявленные при ревью **1 High** (`F-01`, вариант А — подпись текущего подписанта на `requestWithdrawal`), **3 Medium** (`F-02`..`F-04`) и **6 Low/Operational/CI** находок (`F-05`..`F-10`) закрыты/смягчены в рамках задачи **7.5** (см. §7). Следующий шаг до заморозки (`8.1`) и внешнего аудита (`8.3`) — оптимизация газа (`7.3`).
 
 ---
 
@@ -27,26 +27,26 @@
 | Уровень | Количество | ID | Статус |
 |---|---:|---|---|
 | Critical | 0 | — | — |
-| High | 1 | `F-01` | open (в 7.5) |
-| Medium | 3 | `F-02`, `F-03`, `F-04` | open (в 7.5) |
-| Low / Informational | 6 | `F-05` .. `F-10` | open (в 7.5 / 8.1) |
+| High | 1 | `F-01` | closed (`7.5`, вариант А) |
+| Medium | 3 | `F-02`, `F-03`, `F-04` | closed (`7.5`) |
+| Low / Informational | 6 | `F-05` .. `F-10` | closed / mitigated (`7.5`) |
 
 ---
 
-## 2. Трекер находок (для задачи 7.5)
+## 2. Трекер находок (закрыто в задаче 7.5)
 
 | ID | Уровень | Компонент | Краткое описание | Статус | Критерий закрытия (DoD для 7.5) |
 |---|---|---|---|---|---|
-| `F-01` | **High** | `PqVault`, `PqPolicy` | `requestWithdrawal` не авторизован; любой адрес может исчерпать лимиты `PqPolicy` и заблокировать выводы | open | Посторонний адрес не может расходовать бюджет `PqPolicy` без авторизации; PoC на DoS падает (`revert`); e2e и тесты обновлены |
-| `F-02` | **Medium** | `PqPolicy`, `PqVault` | `PqPolicy.release` вычитает из текущего бакета, что позволяет обойти `dailyLimit` / `monthlyLimit` отменой старой заявки | open | Заявка хранит `dailyStart`/`monthlyStart`; `release` уменьшает только тот же активный бакет; регрессионный тест на cross-window отмену |
-| `F-03` | **Medium** | `PqPolicy` | Нет проверки `monthlyLimit <= type(uint192).max` в конструкторе; `uint192(spent + amount)` молча обрезает старшие биты | open | Конструктор `PqPolicy` проверяет границы и порядок без переполнения (`monthlyLimit <= type(uint192).max`); тест на граничные лимиты |
-| `F-04` | **Medium** | `PqVault` | Бюджет просроченных (`deadline`) или неисполнимых (`TransferFailed` / blacklist получателя) заявок зависает без кворума гардианов | open | Разблокировка просроченного резерва (`deadline <= block.timestamp` или отказ от резерва до исполнения) без 2/3 гардианов и проверка `executeAfter < deadline` |
-| `F-05` | **Low** | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee` | Нет проверок дубликатов `assets`, `bytes32(0)` в ключах, `to == address(this)`, `extcodesize` в конструкторах и `_safeTransfer` | open | Явные проверки в конструкторе/фабрике (`verifier.parameter_set()`, `!isAsset[a]`, `pkHash != 0`, `to != address(this)`), явный `isAsset[ETH]` в `deposit()` |
-| `F-06` | **Low** | `PqFee` | Произведение `balance * feeRateBps * elapsed` в `_pending` не защищено `mulDiv` для сверхбольших `uint256` балансов | open | Использование безопасного 512-битного `mulDiv` в `_pending` + тест на экстремально большой баланс токена |
-| `F-07` | **Low** | `PqVault` | `vetoRecovery` позволяет отменять будущие несуществующие `id >= recoveryCount`; `_payFee` нарушает CEI до `claimableFee += amount` | open | Проверка `id < recoveryCount` в `vetoRecovery` и `executeRecovery`; обновление `claimableFee` / `events` по строгому CEI |
-| `F-08` | **Low** | `PqVault` | Отсутствует ончейн-валидация соответствия `pkHash` длине ключа выбранной схемы при деплое/`initiateRecovery`; несогласованные ETH/ERC-20 не выводятся | open | Документировать в threat model v3 (`7.2`) и runbook; добавить проверку подписи или оффчейн preflight при смене ключей |
-| `F-09` | **Low** | `wallet`, `stylus-65/87`, `PqVault` | Предупреждение `unsafe` в `wallet/src/abi.rs:41`, незануление `seed` в WASM-буфере, отсутствие `try/catch` в `isValidSignature` и опечатка описания в `stylus-65/87` | open | Починить `abi.rs:41` (`cargo clippy -- -D warnings` на `wallet`), рассмотреть zeroize `BUFFER`, поправить описания Cargo.toml и перехват revert в `isValidSignature` |
-| `F-10` | **Low (CI)** | `.github/workflows` | Отсутствует `verifier/deny.toml` (`cargo-deny` в `security.yml` молча пропускается), `wallet` не проходит `clippy -D warnings` в `pr.yml` | open | Добавить `verifier/deny.toml` и включить `cargo fmt --check` + `cargo clippy -- -D warnings` для `wallet` в `pr.yml` |
+| `F-01` | **High** | `PqVault`, `PqPolicy` | `requestWithdrawal` не авторизован; любой адрес может исчерпать лимиты `PqPolicy` и заблокировать выводы | closed (`7.5`) | Вариант А: `requestWithdrawal` проверяет ML-DSA-подпись 1 текущего подписанта над `requestDigest`; посторонний/гардиан ревертят (`NotSigner`/`BadSignature`); обновлены `PqVault`, тесты, инвариант и `ops/e2e/devnode.sh` |
+| `F-02` | **Medium** | `PqPolicy`, `PqVault` | `PqPolicy.release` вычитает из текущего бакета, что позволяет обойти `dailyLimit` / `monthlyLimit` отменой старой заявки | closed (`7.5`) | `reserve` возвращает `(dailyStart, monthlyStart)`, упакованные в `Request` без новых слотов; `release` уменьшает только совпадающий активный бакет; тест `test_release_does_not_inflate_new_window` |
+| `F-03` | **Medium** | `PqPolicy` | Нет проверки `monthlyLimit <= type(uint192).max` в конструкторе; `uint192(spent + amount)` молча обрезает старшие биты | closed (`7.5`) | Конструктор `PqPolicy` проверяет `monthlyLimit <= type(uint192).max` и `txLimit > dailyLimit / 2` без overflow; тест `test_rejects_limits_above_uint192_max` |
+| `F-04` | **Medium** | `PqVault` | Бюджет просроченных (`deadline`) или неисполнимых (`TransferFailed` / blacklist получателя) заявок зависает без кворума гардианов | closed (`7.5`) | Запрет `deadline <= executeAfter` в `requestWithdrawal` и permissionless `expireWithdrawal(id)` по истечении `deadline`; регрессионные тесты добавлены |
+| `F-05` | **Low** | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee` | Нет проверок дубликатов `assets`, `bytes32(0)` в ключах, `to == address(this)`, `extcodesize` в конструкторах и `_safeTransfer` | closed (`7.5`) | Добавлены дедупликация `assets`, запрет `bytes32(0)` ключей и non-contract токенов, `isAsset[ETH]` в `deposit()`, `to != address(0) && to != address(this)`, `code.length > 0` и `data.length >= 32` в ERC-20 переводах, `_validateVerifier` в фабрике |
+| `F-06` | **Low** | `PqFee` | Произведение `balance * feeRateBps * elapsed` в `_pending` не защищено `mulDiv` для сверхбольших `uint256` балансов | closed (`7.5`) | `_mulDivByDenomCapped` с 512-битной промежуточной точностью и насыщением `type(uint256).max` (без триггеров Slither); тест `test_muldiv_handles_extreme_balances_without_overflow` |
+| `F-07` | **Low** | `PqVault` | `vetoRecovery` позволяет отменять будущие несуществующие `id >= recoveryCount`; `_payFee` нарушает CEI до `claimableFee += amount` | closed / mitigated (`7.5`) | Проверка `id < recoveryCount` в `vetoRecovery` и `executeRecovery` (+ тест); CEI `requestCount = id + 1` до `policy.reserve`; `_payFee` защищён `_locked`; мониторинг спама recovery заложен в `9.2` |
+| `F-08` | **Low** | `PqVault` | Отсутствует ончейн-валидация соответствия `pkHash` длине ключа выбранной схемы при деплое/`initiateRecovery`; несогласованные ETH/ERC-20 не выводятся | mitigated (`7.2`) | Принятое свойство [ADR-0007](../adr/0007-pkhash-storage.md); зафиксировано в [модели угроз v3](../threat-model.md) §4.1 (`K-5`) / §4.4 и в требованиях к клиентскому preflight-тесту |
+| `F-09` | **Low** | `wallet`, `stylus-65/87`, `PqVault` | Предупреждение `unsafe` в `wallet/src/abi.rs:41`, незануление `seed` в WASM-буфере, отсутствие `try/catch` в `isValidSignature` и опечатка описания в `stylus-65/87` | closed (`7.5`) | Убран `unsafe` в `abi.rs`, добавлен `pq_zeroize()` (+ тест, `sign.mjs`, `smoke.mjs`), `try/catch` в `_verifySignerEntry` (+ тест ERC-1271), исправлены описания `stylus-65`/`stylus-87` |
+| `F-10` | **Low (CI)** | `.github/workflows` | Отсутствует `verifier/deny.toml` (`cargo-deny` в `security.yml` молча пропускается), `wallet` не проходит `clippy -D warnings` в `pr.yml` | closed (`7.5`) | Добавлен `verifier/deny.toml` (синтаксис проверен; CI-прогон в `security.yml` после push) и шаг `Wallet formatting and lints` (`fmt`, `clippy -D warnings`) в `pr.yml` |
 
 ---
 
@@ -173,6 +173,21 @@
 
 ## 6. Порядок дальнейших действий
 
-1. **7.2 — Threat model v3** ([docs/threat-model.md](../threat-model.md)): обновить модель угроз с учётом архитектуры Arbitrum One / Nitro / Stylus (угрозы гардианов, USDC blacklist, пауза Stylus-активаций, L1/L2 reorg, саботаж вывода `F-01`/`F-04`) перед закрытием находок.
-2. **7.5 — Закрытие находок `F-01` .. `F-10`:** согласовать выбор между вариантом А и вариантом B для `F-01` (т.к. оба меняют интерфейс/инвариант `requestWithdrawal` и сценарии тестов/e2e), реализовать исправления и регрессионные тесты на каждую находку.
-3. **7.3 — Оптимизация газа (`−10%` к выводу):** выполнять строго после закрытия `7.5` (с обновлением базового [contracts/.gas-snapshot](../../contracts/.gas-snapshot) по итогам правок безопасности), контролируя регрессии через [check_gas_snapshot.py](../../ops/ci/check_gas_snapshot.py).
+1. **7.2 — Threat model v3** ([docs/threat-model.md](../threat-model.md)): обновлена с учётом архитектуры Arbitrum One / Nitro / Stylus и закрытия находок `7.5`.
+2. **7.5 — Закрытие находок `F-01` .. `F-10`:** выполнен по согласованному варианту **А** для `F-01` с обновлением контрактов, тестов, инвариантов, `wallet`, `verifier/deny.toml`, `ops/e2e/devnode.sh` и `.github/workflows/pr.yml`.
+3. **7.3 — Оптимизация газа (`−10%` к выводу):** следующий шаг, выполняется против обновлённого базового [contracts/.gas-snapshot](../../contracts/.gas-snapshot) через [check_gas_snapshot.py](../../ops/ci/check_gas_snapshot.py).
+
+---
+
+## 7. Результаты верификации после исправлений (`7.5`)
+
+| Инструмент | Область | Результат (после финальных правок кода) |
+|---|---|---|
+| `forge test --no-match-path "test/invariant/*"` | `contracts/test/` | **97 passed**, 0 failed, 0 skipped (`Scenario`: 1, `PqFee`: 14, `PqRecovery`: 16, `PqPolicy`: 19, `PqErc1271`: 15, `PqVault`: 32) |
+| `FOUNDRY_PROFILE=deep forge test` | `PqVaultInvariant.t.sol` | **1 passed** (`invariant_protocolIntegrity`: `2000` прогонов, `1 000 000` вызовов по 12 селекторам включая `expireWithdrawal` и неавторизованный `requestWithdrawal`, `0 reverts`) |
+| `forge build --sizes` | `contracts/src/` | `PqVault`: `12 544` B runtime / `20 009` B initcode; `PqVaultFactory`: `21 659` B runtime (запас `2 917` B ниже лимита `24 576` B) |
+| `slither . --config-file slither.config.json` + `check_slither.py` | `contracts/src/` | `42 findings, 0 blocking, 3 excluded` (без новых подавлений; те же 3 на `_locked` в `PqVault.sol`) |
+| `forge snapshot` + `check_gas_snapshot.py` | `contracts/.gas-snapshot` | Обновлён базовый снимок (97 тестов, дельта `0%`) |
+| `verifier/` (`fmt`, `clippy`, `cargo test`, TOML) | `verifier/` | `fmt` и `clippy -D warnings` (host + `wasm32`) без замечаний; `pqcc-ml-dsa`: 4 ACVP + 3 fuzz + 1 doctest passed; синтаксис `verifier/deny.toml` проверен |
+| `wallet/` (`fmt`, `clippy`, `cargo test`, `wasm32`, `smoke.mjs`) | `wallet/` | `0` warnings под `clippy --all-targets -- -D warnings`, **12/12** тестов passed, `smoke.mjs` (`zeroize: ok`) passed |
+| `security.yml` (`cargo-deny`) и `e2e-devnode.yml` | GitHub Actions Linux CI | Проверяются автоматически в CI после push в `main` |

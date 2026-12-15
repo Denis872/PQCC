@@ -79,27 +79,36 @@ contract PqPolicy {
         vault = vault_;
 
         for (uint256 i; i < assets_.length; ++i) {
+            address asset = assets_[i];
+            if (isAsset[asset]) revert InvalidConfig();
+
             uint256 txLimit = txLimits_[i];
             uint256 dailyLimit = dailyLimits_[i];
             uint256 monthlyLimit = monthlyLimits_[i];
 
             // Reject configurations that cannot protect: a per-transaction limit above half
-            // the daily one turns the daily window into a formality.
+            // the daily one turns the daily window into a formality. Also bound monthlyLimit
+            // to uint192 so Bucket.spent never truncates or overflows on addition.
             if (txLimit == 0 || dailyLimit == 0 || monthlyLimit == 0) revert InvalidConfig();
-            if (txLimit * 2 > dailyLimit) revert InvalidConfig();
+            if (monthlyLimit > type(uint192).max) revert InvalidConfig();
             if (dailyLimit > monthlyLimit) revert InvalidConfig();
+            if (txLimit > dailyLimit / 2) revert InvalidConfig();
 
-            isAsset[assets_[i]] = true;
-            _limits[assets_[i]] = Limits(txLimit, dailyLimit, monthlyLimit);
-            _daily[assets_[i]].start = uint64(block.timestamp);
-            _monthly[assets_[i]].start = uint64(block.timestamp);
+            isAsset[asset] = true;
+            _limits[asset] = Limits(txLimit, dailyLimit, monthlyLimit);
+            _daily[asset].start = uint64(block.timestamp);
+            _monthly[asset].start = uint64(block.timestamp);
         }
     }
 
     /// @notice Reserves budget for a withdrawal request, or reverts with the limit it hit.
-    /// @dev Called by the vault before the request exists, so a client cannot queue many
-    ///      requests inside the limit and execute them at once.
-    function reserve(address asset, uint256 amount) external onlyVault {
+    /// @dev Called by the vault before the request exists, returning the active window start
+    ///      timestamps so a future cancellation only refunds into matching open buckets.
+    function reserve(address asset, uint256 amount)
+        external
+        onlyVault
+        returns (uint64 dailyStart, uint64 monthlyStart)
+    {
         Limits memory limits = _limitsFor(asset);
         if (amount > limits.txLimit) revert LimitExceeded(Kind.Transaction);
 
@@ -116,23 +125,26 @@ contract PqPolicy {
         monthly.spent = uint192(monthly.spent + amount);
 
         emit Reserved(asset, amount, daily.spent, monthly.spent);
+        return (daily.start, monthly.start);
     }
 
-    /// @notice Returns budget when a request is cancelled.
-    /// @dev A cancellation must not punish the client: the money never moved, so the
-    ///      window should forget it. Saturates at zero because the bucket may have rolled
-    ///      over between the request and the cancellation.
-    function release(address asset, uint256 amount) external onlyVault {
+    /// @notice Returns budget when a request is cancelled or expires.
+    /// @dev Only refunds into a bucket if that exact window is still open and has not rolled
+    ///      over, preventing stale cancellations from inflating the budget of a new window.
+    function release(address asset, uint256 amount, uint64 dailyStart, uint64 monthlyStart) external onlyVault {
         _limitsFor(asset);
 
         Bucket storage daily = _daily[asset];
+        if (daily.start == dailyStart && block.timestamp < uint256(dailyStart) + DAILY_WINDOW) {
+            uint256 dailySpent = daily.spent;
+            daily.spent = uint192(dailySpent > amount ? dailySpent - amount : 0);
+        }
+
         Bucket storage monthly = _monthly[asset];
-
-        uint256 dailySpent = daily.spent;
-        uint256 monthlySpent = monthly.spent;
-
-        daily.spent = uint192(dailySpent > amount ? dailySpent - amount : 0);
-        monthly.spent = uint192(monthlySpent > amount ? monthlySpent - amount : 0);
+        if (monthly.start == monthlyStart && block.timestamp < uint256(monthlyStart) + MONTHLY_WINDOW) {
+            uint256 monthlySpent = monthly.spent;
+            monthly.spent = uint192(monthlySpent > amount ? monthlySpent - amount : 0);
+        }
 
         emit Released(asset, amount);
     }

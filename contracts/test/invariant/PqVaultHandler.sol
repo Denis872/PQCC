@@ -138,10 +138,14 @@ contract PqVaultHandler is Test {
 
         uint256 amount = bound(amountSeed, 1, maxAmt);
         uint64 nowTs = uint64(vm.getBlockTimestamp());
-        uint64 deadline = nowTs + uint64(bound(deadlineSeed, 1 hours, 30 days));
+        uint64 minLifetime = amount > vault.largeThreshold(asset) ? uint64(vault.TIMELOCK()) + 1 hours : 1 hours;
+        uint64 deadline = nowTs + uint64(bound(deadlineSeed, minLifetime, 30 days));
 
         uint256 expectedId = vault.requestCount();
-        uint256 id = vault.requestWithdrawal(asset, recipient, amount, deadline);
+        uint8 signerIdx = _activeSignerIndices[amountSeed % _activeSignerIndices.length];
+        bytes memory reqPk = _signerPks[signerIdx];
+        bytes32 reqDigest = vault.requestDigest(expectedId, asset, recipient, amount, deadline);
+        uint256 id = vault.requestWithdrawal(asset, recipient, amount, deadline, reqPk, abi.encodePacked(reqDigest));
         if (id != expectedId || vault.requestCount() != expectedId + 1) _fail("request nonce non-monotonic");
 
         PqVault.Request memory req = vault.getRequest(id);
@@ -222,6 +226,37 @@ contract PqVaultHandler is Test {
 
         if (vault.balanceOf(ETH) != ethBefore || vault.balanceOf(address(usdc)) != usdcBefore) {
             _fail("cancellation moved funds");
+        }
+
+        ghostReqCancelled[id] = true;
+        _removePendingRequest(slot);
+        _closedRequestIds.push(id);
+    }
+
+    function expireWithdrawal(uint256 idSeed) external {
+        if (_pendingRequestIds.length == 0) return;
+
+        uint256 slot = idSeed % _pendingRequestIds.length;
+        uint256 id = _pendingRequestIds[slot];
+        PqVault.Request memory req = vault.getRequest(id);
+
+        if (req.executed || req.cancelled) {
+            _removePendingRequest(slot);
+            return;
+        }
+
+        if (vm.getBlockTimestamp() < req.deadline) {
+            (bool unexpected,) = address(vault).call(abi.encodeCall(PqVault.expireWithdrawal, (id)));
+            if (unexpected) _fail("expired request before deadline");
+            return;
+        }
+
+        uint256 ethBefore = vault.balanceOf(ETH);
+        uint256 usdcBefore = vault.balanceOf(address(usdc));
+        vault.expireWithdrawal(id);
+
+        if (vault.balanceOf(ETH) != ethBefore || vault.balanceOf(address(usdc)) != usdcBefore) {
+            _fail("expiration moved funds");
         }
 
         ghostReqCancelled[id] = true;
@@ -360,7 +395,7 @@ contract PqVaultHandler is Test {
     // ----------------------------------------------------------- adversarial
 
     function adversarialProbe(uint256 kindSeed, uint256 idSeed, uint256 saltSeed) external {
-        uint256 kind = kindSeed % 12;
+        uint256 kind = kindSeed % 13;
 
         if (kind == 0 && _pendingRequestIds.length > 0) {
             // Below quorum.
@@ -451,7 +486,7 @@ contract PqVaultHandler is Test {
             vm.prank(caller);
             (bool ok1,) = address(policy).call(abi.encodeCall(PqPolicy.reserve, (ETH, 1)));
             vm.prank(caller);
-            (bool ok2,) = address(policy).call(abi.encodeCall(PqPolicy.release, (ETH, 1)));
+            (bool ok2,) = address(policy).call(abi.encodeCall(PqPolicy.release, (ETH, 1, 0, 0)));
             vm.prank(caller);
             (bool ok3,) = address(fee).call(abi.encodeCall(PqFee.accrue, (ETH, 1)));
             vm.prank(caller);
@@ -498,6 +533,26 @@ contract PqVaultHandler is Test {
             (bytes[] memory sPks, bytes[] memory sSigs) = _activeQuorum(vault.threshold(), recDigest);
             (bool ok2,) = address(vault).call(abi.encodeCall(PqVault.initiateRecovery, (one, 1, sPks, sSigs)));
             if (ok2) _fail("owner signers initiated recovery");
+        } else if (kind == 12) {
+            // Unauthorized requestWithdrawal (stranger or guardian) must fail without consuming policy budget.
+            address asset = vault.balanceOf(ETH) > 0 ? ETH : address(usdc);
+            if (vault.balanceOf(asset) == 0) return;
+            uint64 d = uint64(vm.getBlockTimestamp() + 1 hours);
+            bytes32 reqDigest = vault.requestDigest(vault.requestCount(), asset, recipient, 1, d);
+            (bool ok1,) = address(vault)
+                .call(
+                    abi.encodeCall(
+                        PqVault.requestWithdrawal, (asset, recipient, 1, d, _strangerPk, abi.encodePacked(reqDigest))
+                    )
+                );
+            (bool ok2,) = address(vault)
+                .call(
+                    abi.encodeCall(
+                        PqVault.requestWithdrawal,
+                        (asset, recipient, 1, d, _guardianPks[0], abi.encodePacked(reqDigest))
+                    )
+                );
+            if (ok1 || ok2) _fail("unauthorized requestWithdrawal succeeded");
         }
     }
 

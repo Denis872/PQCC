@@ -20,12 +20,13 @@ contract PqVaultFactory {
     error UnknownParameterSet();
     error DeploymentFailed();
     error ZeroAddress();
+    error InvalidVerifier();
     error InvalidFeeRate();
 
     constructor(address verifier44_, address verifier65_, address verifier87_) {
-        if (verifier44_ == address(0) || verifier65_ == address(0) || verifier87_ == address(0)) {
-            revert ZeroAddress();
-        }
+        _validateVerifier(verifier44_, 44);
+        _validateVerifier(verifier65_, 65);
+        _validateVerifier(verifier87_, 87);
         verifier44 = verifier44_;
         verifier65 = verifier65_;
         verifier87 = verifier87_;
@@ -59,5 +60,14 @@ contract PqVaultFactory {
         if (parameterSet == 65) return verifier65;
         if (parameterSet == 87) return verifier87;
         revert UnknownParameterSet();
+    }
+
+    function _validateVerifier(address verifier_, uint256 expectedParam) private view {
+        if (verifier_ == address(0)) revert ZeroAddress();
+        if (verifier_.code.length == 0) revert InvalidVerifier();
+        (bool ok, bytes memory data) = verifier_.staticcall(abi.encodeWithSignature("parameter_set()"));
+        if (ok && data.length >= 32 && abi.decode(data, (uint256)) != expectedParam) {
+            revert InvalidVerifier();
+        }
     }
 }

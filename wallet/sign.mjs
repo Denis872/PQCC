@@ -49,6 +49,7 @@ const view = memory();
 const key = view.slice(e.pq_public_key_offset(), e.pq_public_key_offset() + keyLength);
 const hash = view.slice(e.pq_key_hash_offset(), e.pq_key_hash_offset() + 32);
 const signature = view.slice(e.pq_signature_offset(), e.pq_signature_offset() + signatureLength);
+e.pq_zeroize();
 
 console.log(JSON.stringify({
   param,

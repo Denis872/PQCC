@@ -264,7 +264,10 @@ contract PqErc1271Test is Test {
 
     function test_erc1271_domain_separation_and_replay_protection() public {
         vault.deposit{value: 2 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.2 ether, uint64(block.timestamp + 7 days));
+        uint64 deadline = uint64(block.timestamp + 7 days);
+        bytes32 reqDigest = vault.requestDigest(vault.requestCount(), address(0), RECIPIENT, 0.2 ether, deadline);
+        uint256 id =
+            vault.requestWithdrawal(address(0), RECIPIENT, 0.2 ether, deadline, pkA, abi.encodePacked(reqDigest));
         bytes32 withdrawDigest = vault.digestFor(id);
 
         // A valid signature for withdrawDigest is rejected by isValidSignature even if the
@@ -314,6 +317,17 @@ contract PqErc1271Test is Test {
         bytes32 digest = vault.erc1271Digest(hash);
         assertEq(vault.isValidSignature(hash, _encodePair(pkA, pkB, digest)), INVALID);
         assertEq(vault.isValidSignature(hash, _encodePair(pkB, pkD, digest)), MAGIC);
+    }
+
+    function test_erc1271_returns_invalid_when_verifier_reverts() public {
+        bytes32 hash = keccak256("revert-check");
+        bytes32 digest = vault.erc1271Digest(hash);
+        bytes memory sig = _encodePair(pkA, pkB, digest);
+
+        vm.mockCallRevert(
+            address(verifier), abi.encodeWithSignature("verify(bytes,bytes,bytes32)"), bytes("verifier revert")
+        );
+        assertEq(vault.isValidSignature(hash, sig), INVALID);
     }
 
     // -------------------------------------------------------- Safe integration
@@ -432,7 +446,11 @@ contract PqErc1271Test is Test {
         );
         assertEq(vault.balanceOf(address(token)), 50_000e6);
 
-        uint256 id = vault.requestWithdrawal(address(token), address(safe), 10_000e6, uint64(block.timestamp + 7 days));
+        uint64 deadline = uint64(block.timestamp + 7 days);
+        bytes32 reqDigest = vault.requestDigest(vault.requestCount(), address(token), address(safe), 10_000e6, deadline);
+        uint256 id = vault.requestWithdrawal(
+            address(token), address(safe), 10_000e6, deadline, pkA, abi.encodePacked(reqDigest)
+        );
         bytes[] memory keys = new bytes[](2);
         bytes[] memory sigs = new bytes[](2);
         keys[0] = pkA;

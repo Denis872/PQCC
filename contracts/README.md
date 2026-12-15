@@ -49,15 +49,17 @@ The mock verifier accepts a 32-byte signature equal to the digest it is checked
 against, not an arbitrary marker byte. That is what makes the replay steps meaningful:
 a signature produced for one vault, request or domain does not verify against another.
 
-`cancelDigest(id)` is public for the same reason on the client side: a signer app needs
-the exact bytes to sign for a cancellation, and reimplementing the domain off-chain is
-how signatures drift out of sync with the contract.
+`requestDigest(id, asset, to, amount, deadline)` and `cancelDigest(id)` are public for
+the same reason on the client side: a signer app needs the exact bytes to sign for a
+request or cancellation, and reimplementing the domain off-chain is how signatures drift
+out of sync with the contract.
 
 ## Scope of this version
 
 Implemented: deposits (native and allowlisted ERC-20, fee-on-transfer rejected),
-withdrawal requests, quorum execution, per-asset timelock thresholds, guardian
-cancellation, per-asset spend limits (`PqPolicy`), pro-rata custody fee accrual
+signer-authorized withdrawal requests (`requestDigest`), quorum execution, per-asset
+timelock thresholds, guardian cancellation, permissionless `expireWithdrawal` after
+deadline, per-asset spend limits (`PqPolicy`), pro-rata custody fee accrual
 (`PqFee`, 0–25 bps, capped at remaining balance with non-blocking fallback to
 `claimableFee`), guardian recovery with owner veto, deterministic deployment
 (`PqVaultFactory`), ERC-1271 signature validation (`isValidSignature` over

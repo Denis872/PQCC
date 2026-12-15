@@ -124,6 +124,13 @@ jobs:
       - name: Tests with signing enabled
         run: cargo test -p pqcc-ml-dsa --features sign
 
+      - name: Wallet formatting and lints
+        working-directory: wallet
+        run: |
+          set -euo pipefail
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+
       - name: Wallet signer tests
         working-directory: wallet
         run: cargo test

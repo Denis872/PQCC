@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, e2e | ~91% | weeks 1–6, fuzz/liboqs, gas snapshot, security review and threat model v3 done; fixes (7.5), gas opt, UI/QR and fork tests remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~56% | about 31 of 57 Phase 0 tasks closed and 3–4 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, e2e | ~93% | weeks 1–6, fuzz/liboqs, gas snapshot, security review, threat model v3 and `7.5` fixes done; gas opt (`7.3`), UI/QR and fork tests remain |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~58% | about 32 of 57 Phase 0 tasks closed and 3 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -47,9 +47,9 @@ internal estimate, not a certified metric:
   cancellation, per-asset transaction/24-hour/30-day limits, pro-rata custody
   fees (`PqFee`, 0–25 bps, non-blocking), guardian recovery with a seven-day
   delay and owner veto, and ERC-1271 (`isValidSignature` over `erc1271Digest`)
-  tested with Safe contract-signature flows. 86 Foundry tests (including the
-  stateful invariant suite verified at 1,000,000 calls under
-  `FOUNDRY_PROFILE=deep`) cover the contracts.
+  tested with Safe contract-signature flows. 98 Foundry tests (including 97
+  unit/regression tests covered by `contracts/.gas-snapshot` and the stateful
+  invariant suite in `FOUNDRY_PROFILE=deep`) cover the contracts.
 - **Factory.** CREATE2 deployment with pinned verifier addresses and a shared
   configuration struct.
 - **Signer.** Rust/WASM signer core, ABI smoke test, and the same E2E run with
@@ -70,8 +70,9 @@ internal estimate, not a certified metric:
 - **Wallet/UI:** the browser page for deposits, requests and quorum collection,
   and the air-gapped QR flow.
 - **Security:** [internal security review](docs/reports/security-review.md)
-  (0 Critical, 1 High, 3 Medium, 6 Low/CI) and [threat model v3](docs/threat-model.md)
-  are complete; fixing findings (7.5) and the −10% gas optimisation target (7.3) remain.
+  (0 Critical; all 10 findings from v1 closed or mitigated in `7.5`) and
+  [threat model v3](docs/threat-model.md) are complete; the −10% gas
+  optimisation target (`7.3`) remains.
 - **Gate 0:** two independent audits and three signed LOIs.
 - **Release:** freeze/SBOM/contract hashes, audit package and contest, monitoring
   and runbook, deploy multisig, and the Arbitrum One launch with limits.
@@ -92,7 +93,7 @@ without three LOIs.
 
 | Path | Contents | Status |
 |---|---|---|
-| `contracts/` | Solidity: vault, factory, policy, fee, recovery, ERC-1271 | core contracts + 1M-call invariants working, 86 tests |
+| `contracts/` | Solidity: vault, factory, policy, fee, recovery, ERC-1271 | core contracts + 1M-call invariants working, 98 tests |
 | `verifier/` | ML-DSA core, three Stylus crates (44/65/87), fuzz & liboqs diff harnesses | working on devnode and diff CI; Sepolia blocked |
 | `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; browser vault UI and QR pending |
 | `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |

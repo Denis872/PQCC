@@ -135,6 +135,33 @@ contract PqFeeTest is Test {
         fee.consume(ETH, 1 ether);
     }
 
+    function test_muldiv_handles_extreme_balances_without_overflow() public {
+        PqFee fee = new PqFee(address(this), 25, FEE_RECIPIENT, _twoAssets());
+        vm.warp(vm.getBlockTimestamp() + 365 days);
+
+        // 1e70 exceeds 2^232 and would overflow naive (balance * rate * elapsed).
+        uint256 hugeBalance = 1e70;
+        uint256 due = fee.pending(address(usdc), hugeBalance);
+        assertApproxEqAbs(due, (hugeBalance * 25) / 10_000, 1);
+
+        fee.consume(address(usdc), hugeBalance);
+        assertEq(fee.accruedOf(address(usdc)), 0);
+
+        // Also test max uint256 over 500 years: saturates cleanly without reverting.
+        vm.warp(vm.getBlockTimestamp() + 500 * 365 days);
+        assertEq(fee.pending(address(usdc), type(uint256).max), type(uint256).max);
+        fee.consume(address(usdc), type(uint256).max);
+        assertEq(fee.accruedOf(address(usdc)), 0);
+    }
+
+    function test_rejects_duplicate_assets() public {
+        address[] memory dup = new address[](2);
+        dup[0] = ETH;
+        dup[1] = ETH;
+        vm.expectRevert(PqFee.InvalidConfig.selector);
+        new PqFee(address(this), 10, FEE_RECIPIENT, dup);
+    }
+
     // --------------------------------------------------------- vault integration
 
     function test_vault_collects_10_bps_fee_on_eth_and_usdc_withdrawal() public {
@@ -146,9 +173,8 @@ contract PqFeeTest is Test {
 
         vm.warp(vm.getBlockTimestamp() + 365 days);
 
-        uint256 ethId = vault.requestWithdrawal(ETH, RECIPIENT, 10 ether, uint64(vm.getBlockTimestamp() + 10 days));
-        uint256 usdcId =
-            vault.requestWithdrawal(address(usdc), RECIPIENT, 10_000e6, uint64(vm.getBlockTimestamp() + 10 days));
+        uint256 ethId = _request(vault, ETH, RECIPIENT, 10 ether, uint64(vm.getBlockTimestamp() + 10 days));
+        uint256 usdcId = _request(vault, address(usdc), RECIPIENT, 10_000e6, uint64(vm.getBlockTimestamp() + 10 days));
 
         _execute(vault, ethId);
         _execute(vault, usdcId);
@@ -172,7 +198,7 @@ contract PqFeeTest is Test {
         uint256 expected = (100 ether * uint256(10) * 182 days) / (10_000 * 365 days)
             + (200 ether * uint256(10) * 183 days) / (10_000 * 365 days);
 
-        uint256 id = vault.requestWithdrawal(ETH, RECIPIENT, 1 ether, uint64(vm.getBlockTimestamp() + 7 days));
+        uint256 id = _request(vault, ETH, RECIPIENT, 1 ether, uint64(vm.getBlockTimestamp() + 7 days));
         uint256 feeBefore = FEE_RECIPIENT.balance;
         _execute(vault, id);
 
@@ -184,7 +210,7 @@ contract PqFeeTest is Test {
         vm.warp(vm.getBlockTimestamp() + 5 * 365 days);
 
         vault.deposit{value: 100 ether}();
-        uint256 id = vault.requestWithdrawal(ETH, RECIPIENT, 10 ether, uint64(vm.getBlockTimestamp() + 7 days));
+        uint256 id = _request(vault, ETH, RECIPIENT, 10 ether, uint64(vm.getBlockTimestamp() + 7 days));
         uint256 feeBefore = FEE_RECIPIENT.balance;
         _execute(vault, id);
 
@@ -197,7 +223,7 @@ contract PqFeeTest is Test {
         vault.deposit{value: 100 ether}();
 
         vm.warp(vm.getBlockTimestamp() + 365 days);
-        uint256 id = vault.requestWithdrawal(ETH, RECIPIENT, 100 ether, uint64(vm.getBlockTimestamp() + 10 days));
+        uint256 id = _request(vault, ETH, RECIPIENT, 100 ether, uint64(vm.getBlockTimestamp() + 10 days));
         vm.warp(vm.getBlockTimestamp() + 48 hours + 1);
 
         uint256 recipientBefore = RECIPIENT.balance;
@@ -218,7 +244,7 @@ contract PqFeeTest is Test {
 
         // 405 years at 25 bps exceeds 100% of principal.
         vm.warp(vm.getBlockTimestamp() + 405 * 365 days);
-        uint256 id = vault.requestWithdrawal(ETH, RECIPIENT, 5 ether, uint64(vm.getBlockTimestamp() + 10 days));
+        uint256 id = _request(vault, ETH, RECIPIENT, 5 ether, uint64(vm.getBlockTimestamp() + 10 days));
         vm.warp(vm.getBlockTimestamp() + 48 hours + 1);
 
         uint256 recipientBefore = RECIPIENT.balance;
@@ -237,7 +263,7 @@ contract PqFeeTest is Test {
         vault.deposit{value: 100 ether}();
 
         vm.warp(vm.getBlockTimestamp() + 365 days);
-        uint256 id = vault.requestWithdrawal(ETH, RECIPIENT, 1 ether, uint64(vm.getBlockTimestamp() + 10 days));
+        uint256 id = _request(vault, ETH, RECIPIENT, 1 ether, uint64(vm.getBlockTimestamp() + 10 days));
 
         uint256 recipientBefore = RECIPIENT.balance;
         _execute(vault, id);
@@ -265,8 +291,7 @@ contract PqFeeTest is Test {
         vault.depositToken(address(token), 100_000e6);
 
         vm.warp(vm.getBlockTimestamp() + 365 days);
-        uint256 id =
-            vault.requestWithdrawal(address(token), RECIPIENT, 1_000e6, uint64(vm.getBlockTimestamp() + 10 days));
+        uint256 id = _request(vault, address(token), RECIPIENT, 1_000e6, uint64(vm.getBlockTimestamp() + 10 days));
         _execute(vault, id);
 
         assertEq(token.balanceOf(RECIPIENT), 1_000e6);
@@ -280,6 +305,14 @@ contract PqFeeTest is Test {
     }
 
     // ----------------------------------------------------------------- helpers
+
+    function _request(PqVault vault, address asset, address to, uint256 amount, uint64 deadline)
+        private
+        returns (uint256)
+    {
+        bytes32 digest = vault.requestDigest(vault.requestCount(), asset, to, amount, deadline);
+        return vault.requestWithdrawal(asset, to, amount, deadline, pkA, abi.encodePacked(digest));
+    }
 
     function _execute(PqVault vault, uint256 id) private {
         bytes32 digest = vault.digestFor(id);

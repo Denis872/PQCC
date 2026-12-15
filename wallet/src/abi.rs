@@ -38,7 +38,7 @@ static mut BUFFER: [u8; BUFFER_LEN] = [0u8; BUFFER_LEN];
 /// Address of the buffer inside linear memory. The exported offsets are absolute, so a
 /// JavaScript caller can use them directly with `new Uint8Array(memory.buffer)`.
 fn base() -> u32 {
-    unsafe { addr_of_mut!(BUFFER) as u32 }
+    addr_of_mut!(BUFFER) as u32
 }
 
 fn buffer() -> &'static mut [u8] {
@@ -147,6 +147,12 @@ pub extern "C" fn pq_verify(parameter_set: u32, key_len: u32, signature_len: u32
     }
 }
 
+/// Wipes the shared linear memory buffer (including `seed` and `digest`) after signing.
+#[no_mangle]
+pub extern "C" fn pq_zeroize() {
+    buffer().fill(0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +213,17 @@ mod tests {
         assert_eq!(pq_public_key(99), -1);
         assert_eq!(pq_sign(99), -1);
         assert_eq!(pq_verify(99, 0, 0), -1);
+    }
+
+    #[test]
+    fn zeroize_clears_seed_and_outputs() {
+        let _guard = serialised();
+        let buf = prepare([7u8; 32], [9u8; 32]);
+        assert!(pq_public_key(44) > 0);
+        assert_eq!(pq_key_hash(44), 32);
+        assert!(pq_sign(44) > 0);
+
+        pq_zeroize();
+        assert!(buf.iter().all(|&b| b == 0));
     }
 }

@@ -31,18 +31,19 @@ contract PqVaultInvariantTest is Test {
         policy = vault.policy();
         handler = new PqVaultHandler(vault, usdc, RECIPIENT, FEE_RECIPIENT);
 
-        bytes4[] memory selectors = new bytes4[](11);
+        bytes4[] memory selectors = new bytes4[](12);
         selectors[0] = PqVaultHandler.depositEth.selector;
         selectors[1] = PqVaultHandler.depositUsdc.selector;
         selectors[2] = PqVaultHandler.sendUnsolicitedUsdc.selector;
         selectors[3] = PqVaultHandler.requestWithdrawal.selector;
         selectors[4] = PqVaultHandler.executeWithdrawal.selector;
         selectors[5] = PqVaultHandler.cancelWithdrawal.selector;
-        selectors[6] = PqVaultHandler.warpTime.selector;
-        selectors[7] = PqVaultHandler.initiateRecovery.selector;
-        selectors[8] = PqVaultHandler.vetoRecovery.selector;
-        selectors[9] = PqVaultHandler.executeRecovery.selector;
-        selectors[10] = PqVaultHandler.adversarialProbe.selector;
+        selectors[6] = PqVaultHandler.expireWithdrawal.selector;
+        selectors[7] = PqVaultHandler.warpTime.selector;
+        selectors[8] = PqVaultHandler.initiateRecovery.selector;
+        selectors[9] = PqVaultHandler.vetoRecovery.selector;
+        selectors[10] = PqVaultHandler.executeRecovery.selector;
+        selectors[11] = PqVaultHandler.adversarialProbe.selector;
 
         targetSelector(FuzzSelector({addr: address(handler), selectors: selectors}));
         targetContract(address(handler));

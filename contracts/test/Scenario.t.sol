@@ -87,14 +87,14 @@ contract ScenarioTest is Test {
         assertEq(usdc.balanceOf(address(vault)), 250_000e6);
 
         // 2. Routine payment below the threshold: 2 of 3 signers, no timelock.
-        uint256 payment = vault.requestWithdrawal(address(0), VENDOR, 0.5 ether, DEADLINE);
+        uint256 payment = _request(vault, address(0), VENDOR, 0.5 ether, DEADLINE, pk1);
         uint256 vendorBefore = VENDOR.balance;
         _execute(vault, payment, pk1, pk2);
         assertEq(VENDOR.balance - vendorBefore, 0.5 ether);
         assertEq(vault.balanceOf(address(0)), 9.5 ether);
 
         // 3. Large withdrawal: queued for 48 hours instead of executing.
-        uint256 large = vault.requestWithdrawal(address(0), TREASURY, 2 ether, DEADLINE);
+        uint256 large = _request(vault, address(0), TREASURY, 2 ether, DEADLINE, pk1);
         assertGt(vault.getRequest(large).executeAfter, block.timestamp);
         (bytes[] memory largeKeys, bytes[] memory largeSigs) = _pair(pk1, pk2, vault.digestFor(large));
         vm.expectRevert(PqVault.NotYetExecutable.selector);
@@ -108,7 +108,7 @@ contract ScenarioTest is Test {
         vault.executeWithdrawal(large, largeKeys, largeSigs);
 
         // 5. The treasury re-issues it, waits out the timelock and it executes.
-        uint256 reissued = vault.requestWithdrawal(address(0), TREASURY, 2 ether, DEADLINE);
+        uint256 reissued = _request(vault, address(0), TREASURY, 2 ether, DEADLINE, pk1);
         _warp(48 hours + 1);
         _execute(vault, reissued, pk1, pk3);
         assertEq(vault.balanceOf(address(0)), 7.5 ether);
@@ -118,8 +118,8 @@ contract ScenarioTest is Test {
         PqVault other = PqVault(factory.createVault(uint8(44), bytes32(uint256(2)), _config()));
         other.deposit{value: 1 ether}();
 
-        uint256 here = vault.requestWithdrawal(address(0), VENDOR, 0.1 ether, DEADLINE);
-        uint256 there = other.requestWithdrawal(address(0), VENDOR, 0.1 ether, DEADLINE);
+        uint256 here = _request(vault, address(0), VENDOR, 0.1 ether, DEADLINE, pk1);
+        uint256 there = _request(other, address(0), VENDOR, 0.1 ether, DEADLINE, pk1);
         bytes32 signedForHere = vault.digestFor(here);
         assertTrue(signedForHere != other.digestFor(there));
 
@@ -136,8 +136,8 @@ contract ScenarioTest is Test {
         // 7. Reentrancy: a beneficiary that calls back into the vault cannot start a
         //    second withdrawal; the whole transfer reverts and nothing is marked executed.
         ReentrantBeneficiary thief = new ReentrantBeneficiary(vault);
-        uint256 first = vault.requestWithdrawal(address(0), address(thief), 0.1 ether, DEADLINE);
-        uint256 second = vault.requestWithdrawal(address(0), VENDOR, 0.1 ether, DEADLINE);
+        uint256 first = _request(vault, address(0), address(thief), 0.1 ether, DEADLINE, pk1);
+        uint256 second = _request(vault, address(0), VENDOR, 0.1 ether, DEADLINE, pk1);
         thief.arm(second, pk1, pk2);
 
         uint256 balanceBefore = vault.balanceOf(address(0));
@@ -176,7 +176,7 @@ contract ScenarioTest is Test {
         assertEq(vault.balanceOf(address(0)), balanceBeforeRecovery);
 
         // The new set authorizes a payment; the old key no longer can.
-        uint256 afterRecovery = vault.requestWithdrawal(address(0), VENDOR, 0.1 ether, DEADLINE);
+        uint256 afterRecovery = _request(vault, address(0), VENDOR, 0.1 ether, DEADLINE, pk2);
         (bytes[] memory oldKeys, bytes[] memory oldSigs) = _pair(pk1, pk2, vault.digestFor(afterRecovery));
         vm.expectRevert(PqVault.NotSigner.selector);
         vault.executeWithdrawal(afterRecovery, oldKeys, oldSigs);
@@ -188,6 +188,18 @@ contract ScenarioTest is Test {
     }
 
     // ------------------------------------------------------------------- helpers
+
+    function _request(
+        PqVault target,
+        address asset,
+        address to,
+        uint256 amount,
+        uint64 deadline,
+        bytes memory signerKey
+    ) internal returns (uint256) {
+        bytes32 d = target.requestDigest(target.requestCount(), asset, to, amount, deadline);
+        return target.requestWithdrawal(asset, to, amount, deadline, signerKey, abi.encodePacked(d));
+    }
 
     function _execute(PqVault target, uint256 id, bytes memory first, bytes memory second) internal {
         (bytes[] memory keys, bytes[] memory sigs) = _pair(first, second, target.digestFor(id));

@@ -115,7 +115,7 @@ contract PqRecoveryTest is Test {
         vault.executeRecovery(id, newSigners);
         assertEq(vault.threshold(), 3);
 
-        uint256 requestId = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 requestId = _request(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkB);
         (bytes[] memory twoKeys, bytes[] memory twoSigs) = _pair(pkB, pkC, vault.digestFor(requestId));
 
         vm.expectRevert(PqVault.QuorumNotMet.selector);
@@ -178,6 +178,15 @@ contract PqRecoveryTest is Test {
         vault.vetoRecovery(id, pkB, abi.encodePacked(vetoDigest));
     }
 
+    function test_veto_and_execute_reject_nonexistent_recovery_id() public {
+        bytes32 vetoDigest = vault.recoveryVetoDigest(0);
+        vm.expectRevert(PqVault.InvalidId.selector);
+        vault.vetoRecovery(0, pkA, abi.encodePacked(vetoDigest));
+
+        vm.expectRevert(PqVault.InvalidId.selector);
+        vault.executeRecovery(0, _newSigners());
+    }
+
     // ------------------------------------------------------------------ effect
 
     function test_execute_recovery_rejects_a_different_set() public {
@@ -196,12 +205,17 @@ contract PqRecoveryTest is Test {
         _warp(7 days + 1);
         vault.executeRecovery(id, newSigners);
 
-        uint256 first = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 first = _request(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkB);
         (bytes[] memory newKeys, bytes[] memory newSigs) = _pair(pkB, pkC, vault.digestFor(first));
         vault.executeWithdrawal(first, newKeys, newSigs);
         assertEq(vault.getRequest(first).executed, true);
 
-        uint256 second = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        // Removed signer cannot even open a new request nor satisfy execution quorum.
+        bytes32 oldReqDigest = vault.requestDigest(vault.requestCount(), address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        vm.expectRevert(PqVault.NotSigner.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkA, abi.encodePacked(oldReqDigest));
+
+        uint256 second = _request(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkB);
         (bytes[] memory oldKeys, bytes[] memory oldSigs) = _pair(pkA, pkB, vault.digestFor(second));
         vm.expectRevert(PqVault.NotSigner.selector);
         vault.executeWithdrawal(second, oldKeys, oldSigs);
@@ -224,7 +238,7 @@ contract PqRecoveryTest is Test {
     }
 
     function test_guardians_cannot_withdraw() public {
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 id = _request(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkA);
         (bytes[] memory keys, bytes[] memory sigs) = _pair(pkG1, pkG2, vault.digestFor(id));
 
         vm.expectRevert(PqVault.NotSigner.selector);
@@ -234,6 +248,14 @@ contract PqRecoveryTest is Test {
     }
 
     // ---------------------------------------------------------------- helpers
+
+    function _request(address asset, address to, uint256 amount, uint64 deadline, bytes memory signerKey)
+        internal
+        returns (uint256)
+    {
+        bytes32 d = vault.requestDigest(vault.requestCount(), asset, to, amount, deadline);
+        return vault.requestWithdrawal(asset, to, amount, deadline, signerKey, abi.encodePacked(d));
+    }
 
     function _config() internal view returns (PqVault.Config memory) {
         address[] memory assets = new address[](1);

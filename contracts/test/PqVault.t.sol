@@ -59,7 +59,7 @@ contract PqVaultTest is Test {
         vault.depositToken(address(token), 5_000e6);
         assertEq(vault.balanceOf(address(token)), 5_000e6);
 
-        uint256 id = vault.requestWithdrawal(address(token), RECIPIENT, 500e6, DEADLINE);
+        uint256 id = _request(vault, address(token), RECIPIENT, 500e6, DEADLINE);
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         vault.executeWithdrawal(id, pks, sigs);
 
@@ -110,7 +110,7 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         (uint256 dailyBefore, uint256 monthlyBefore) = vault.policy().remaining(address(0));
 
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.4 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.4 ether, DEADLINE);
         (uint256 dailyAfter, uint256 monthlyAfter) = vault.policy().remaining(address(0));
         assertEq(dailyAfter, dailyBefore - 0.4 ether);
         assertEq(monthlyAfter, monthlyBefore - 0.4 ether);
@@ -127,7 +127,7 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         (uint256 dailyBefore,) = vault.policy().remaining(address(0));
 
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.4 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.4 ether, DEADLINE);
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkG1, pkG2, vault.cancelDigest(id));
         vault.cancelWithdrawal(id, pks, sigs);
 
@@ -139,19 +139,21 @@ contract PqVaultTest is Test {
         PqVault limited = _vaultWithPolicy(_one(0.1 ether), _one(1 ether), _one(3 ether));
         limited.deposit{value: 1 ether}();
 
+        bytes32 d = limited.requestDigest(limited.requestCount(), address(0), RECIPIENT, 0.2 ether, DEADLINE);
         vm.expectRevert(abi.encodeWithSelector(PqPolicy.LimitExceeded.selector, PqPolicy.Kind.Transaction));
-        limited.requestWithdrawal(address(0), RECIPIENT, 0.2 ether, DEADLINE);
+        limited.requestWithdrawal(address(0), RECIPIENT, 0.2 ether, DEADLINE, pkA, abi.encodePacked(d));
     }
 
     function test_request_above_policy_daily_limit_reverts() public {
         PqVault limited = _vaultWithPolicy(_one(0.1 ether), _one(0.2 ether), _one(1 ether));
         limited.deposit{value: 1 ether}();
 
-        limited.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
-        limited.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        _request(limited, address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        _request(limited, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
+        bytes32 d = limited.requestDigest(limited.requestCount(), address(0), RECIPIENT, 0.1 ether, DEADLINE);
         vm.expectRevert(abi.encodeWithSelector(PqPolicy.LimitExceeded.selector, PqPolicy.Kind.Daily));
-        limited.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        limited.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkA, abi.encodePacked(d));
     }
 
     // ------------------------------------------------------------- withdrawals
@@ -159,7 +161,7 @@ contract PqVaultTest is Test {
     function test_withdraw_executes_with_quorum() public {
         vault.deposit{value: 5 ether}();
 
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.4 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.4 ether, DEADLINE);
         uint256 before = RECIPIENT.balance;
 
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
@@ -172,7 +174,7 @@ contract PqVaultTest is Test {
 
     function test_withdraw_reverts_below_quorum() public {
         vault.deposit{value: 1 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
         bytes[] memory pks = new bytes[](1);
         bytes[] memory sigs = new bytes[](1);
@@ -185,7 +187,7 @@ contract PqVaultTest is Test {
 
     function test_withdraw_reverts_on_duplicate_key() public {
         vault.deposit{value: 1 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkA, vault.digestFor(id));
         vm.expectRevert(PqVault.DuplicateKey.selector);
@@ -194,7 +196,7 @@ contract PqVaultTest is Test {
 
     function test_withdraw_reverts_for_stranger() public {
         vault.deposit{value: 1 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkX, vault.digestFor(id));
         vm.expectRevert(PqVault.NotSigner.selector);
@@ -203,7 +205,7 @@ contract PqVaultTest is Test {
 
     function test_withdraw_reverts_on_bad_signature() public {
         vault.deposit{value: 1 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         sigs[1] = abi.encodePacked(bytes32(uint256(0xdead)));
@@ -214,7 +216,7 @@ contract PqVaultTest is Test {
 
     function test_large_withdrawal_waits_for_timelock() public {
         vault.deposit{value: 5 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, ETH_LARGE + 1, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, ETH_LARGE + 1, DEADLINE);
 
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
 
@@ -228,7 +230,7 @@ contract PqVaultTest is Test {
 
     function test_withdrawal_below_threshold_has_no_timelock() public {
         vault.deposit{value: 5 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, ETH_LARGE, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, ETH_LARGE, DEADLINE);
 
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         vault.executeWithdrawal(id, pks, sigs);
@@ -237,7 +239,7 @@ contract PqVaultTest is Test {
 
     function test_guardians_can_cancel() public {
         vault.deposit{value: 1 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkG1, pkG2, vault.cancelDigest(id));
         vault.cancelWithdrawal(id, pks, sigs);
@@ -249,16 +251,16 @@ contract PqVaultTest is Test {
 
     function test_non_guardian_cannot_cancel() public {
         vault.deposit{value: 1 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
-        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
+        (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.cancelDigest(id));
         vm.expectRevert(PqVault.NotSigner.selector);
         vault.cancelWithdrawal(id, pks, sigs);
     }
 
     function test_replay_reverts() public {
         vault.deposit{value: 1 ether}();
-        uint256 id = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
         (bytes[] memory pks, bytes[] memory sigs) = _pair(pkA, pkB, vault.digestFor(id));
         vault.executeWithdrawal(id, pks, sigs);
@@ -269,32 +271,147 @@ contract PqVaultTest is Test {
 
     function test_unknown_asset_reverts() public {
         vm.expectRevert(PqVault.NotAsset.selector);
-        vault.requestWithdrawal(address(other), RECIPIENT, 1, DEADLINE);
+        vault.requestWithdrawal(address(other), RECIPIENT, 1, DEADLINE, pkA, hex"");
     }
 
     function test_zero_amount_reverts() public {
         vm.expectRevert(PqVault.ZeroAmount.selector);
-        vault.requestWithdrawal(address(0), RECIPIENT, 0, DEADLINE);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0, DEADLINE, pkA, hex"");
     }
 
     function test_expired_deadline_reverts() public {
         vault.deposit{value: 1 ether}();
         vm.expectRevert(PqVault.DeadlinePassed.selector);
-        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, uint64(block.timestamp));
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, uint64(block.timestamp), pkA, hex"");
     }
 
     function test_request_beyond_balance_reverts() public {
         vault.deposit{value: 1 ether}();
         vm.expectRevert(PqVault.InsufficientBalance.selector);
-        vault.requestWithdrawal(address(0), RECIPIENT, 2 ether, DEADLINE);
+        vault.requestWithdrawal(address(0), RECIPIENT, 2 ether, DEADLINE, pkA, hex"");
     }
 
     function test_digest_is_bound_to_request() public {
         vault.deposit{value: 4 ether}();
-        uint256 first = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
-        uint256 second = vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 first = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        uint256 second = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
 
         assertTrue(vault.digestFor(first) != vault.digestFor(second));
+    }
+
+    // --------------------------------------------------- security regressions
+
+    function test_request_requires_valid_signer_signature() public {
+        vault.deposit{value: 1 ether}();
+        bytes32 d = vault.requestDigest(0, address(0), RECIPIENT, 0.1 ether, DEADLINE);
+
+        // Stranger and guardians cannot create requests or spend policy budget.
+        vm.prank(address(0xBAD));
+        vm.expectRevert(PqVault.NotSigner.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkX, abi.encodePacked(d));
+
+        vm.expectRevert(PqVault.NotSigner.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkG1, abi.encodePacked(d));
+
+        // Wrong signature or signature for a different amount/recipient/nonce is rejected.
+        vm.expectRevert(PqVault.BadSignature.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkA, abi.encodePacked(bytes32(uint256(1))));
+
+        // Valid withdrawal execution digest cannot be replayed as a request signature.
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, DEADLINE);
+        bytes32 wDigest = vault.digestFor(id);
+        vm.expectRevert(PqVault.BadSignature.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, DEADLINE, pkA, abi.encodePacked(wDigest));
+    }
+
+    function test_large_request_with_deadline_before_timelock_reverts() public {
+        vault.deposit{value: 5 ether}();
+        uint64 tooShort = uint64(block.timestamp + 48 hours);
+        bytes32 d = vault.requestDigest(0, address(0), RECIPIENT, ETH_LARGE + 1, tooShort);
+
+        vm.expectRevert(PqVault.DeadlinePassed.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, ETH_LARGE + 1, tooShort, pkA, abi.encodePacked(d));
+    }
+
+    function test_expire_withdrawal_releases_policy_without_guardians() public {
+        vault.deposit{value: 5 ether}();
+        (uint256 dailyBefore,) = vault.policy().remaining(address(0));
+
+        uint64 shortDeadline = uint64(block.timestamp + 1 hours);
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.4 ether, shortDeadline);
+
+        vm.expectRevert(PqVault.NotExpired.selector);
+        vault.expireWithdrawal(id);
+
+        vm.warp(shortDeadline);
+        vm.prank(address(0xCAFE));
+        vault.expireWithdrawal(id);
+
+        assertEq(vault.getRequest(id).cancelled, true);
+        (uint256 dailyAfter,) = vault.policy().remaining(address(0));
+        assertEq(dailyAfter, dailyBefore);
+
+        vm.expectRevert(PqVault.AlreadyClosed.selector);
+        vault.expireWithdrawal(id);
+        vm.expectRevert(PqVault.InvalidId.selector);
+        vault.expireWithdrawal(999);
+    }
+
+    function test_rejects_zero_or_vault_recipient_and_non_asset_eth_deposit() public {
+        vault.deposit{value: 1 ether}();
+
+        vm.expectRevert(PqVault.InvalidRecipient.selector);
+        vault.requestWithdrawal(address(0), address(0), 0.1 ether, DEADLINE, pkA, hex"");
+
+        vm.expectRevert(PqVault.InvalidRecipient.selector);
+        vault.requestWithdrawal(address(0), address(vault), 0.1 ether, DEADLINE, pkA, hex"");
+
+        // Vault configured only for ERC-20 rejects native ETH deposit with NotAsset.
+        address[] memory tokenOnlyAssets = new address[](1);
+        tokenOnlyAssets[0] = address(token);
+        PqVault tokenOnly = new PqVault(
+            address(verifier),
+            PqVault.Config({
+                signers: _signers(),
+                threshold: 2,
+                guardians: _guardians(),
+                guardianThreshold: 2,
+                assets: tokenOnlyAssets,
+                largeThresholds: _one(TOKEN_LARGE),
+                txLimits: _one(1_000_000e6),
+                dailyLimits: _one(10_000_000e6),
+                monthlyLimits: _one(30_000_000e6),
+                feeRateBps: 0,
+                feeRecipient: address(0)
+            })
+        );
+        vm.expectRevert(PqVault.NotAsset.selector);
+        tokenOnly.deposit{value: 1 ether}();
+    }
+
+    function test_constructor_and_factory_validate_assets_and_verifiers() public {
+        // Zero signer hash rejected.
+        bytes32[] memory badSigners = _signers();
+        badSigners[2] = bytes32(0);
+        PqVault.Config memory cfg = _config(address(token));
+        cfg.signers = badSigners;
+        vm.expectRevert(PqVault.InvalidConfig.selector);
+        new PqVault(address(verifier), cfg);
+
+        // Duplicate assets rejected.
+        cfg = _config(address(token));
+        cfg.assets[1] = address(0);
+        vm.expectRevert(PqVault.InvalidConfig.selector);
+        new PqVault(address(verifier), cfg);
+
+        // Non-contract token address rejected.
+        cfg = _config(address(0x123456));
+        vm.expectRevert(PqVault.InvalidConfig.selector);
+        new PqVault(address(verifier), cfg);
+
+        // EOA verifier rejected by factory.
+        vm.expectRevert(PqVaultFactory.InvalidVerifier.selector);
+        new PqVaultFactory(address(0xDEAD), address(verifier), address(verifier));
     }
 
     // ---------------------------------------------------------------- factory
@@ -409,6 +526,14 @@ contract PqVaultTest is Test {
         });
 
         return new PqVault(address(verifier), config);
+    }
+
+    function _request(PqVault target, address asset, address to, uint256 amount, uint64 deadline)
+        internal
+        returns (uint256)
+    {
+        bytes32 digest = target.requestDigest(target.requestCount(), asset, to, amount, deadline);
+        return target.requestWithdrawal(asset, to, amount, deadline, pkA, abi.encodePacked(digest));
     }
 
     function _pair(bytes memory first, bytes memory second, bytes32 digest)

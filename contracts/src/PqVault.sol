@@ -19,6 +19,7 @@ contract PqVault is IERC1271 {
     uint256 public constant RECOVERY_TIMELOCK = 7 days;
 
     /// @notice Domain tags for the messages this contract signs over.
+    bytes32 public constant DOMAIN_REQUEST = keccak256("PQCC/v1/request");
     bytes32 public constant DOMAIN_WITHDRAW = keccak256("PQCC/v1/vault");
     bytes32 public constant DOMAIN_CANCEL = keccak256("PQCC/v1/cancel");
     bytes32 public constant DOMAIN_RECOVERY = keccak256("PQCC/v1/recovery");
@@ -33,11 +34,13 @@ contract PqVault is IERC1271 {
 
     struct Request {
         address asset;
+        uint64 monthlyStart;
         address to;
         uint256 amount;
         uint256 nonce;
         uint64 deadline;
         uint64 executeAfter;
+        uint64 dailyStart;
         bool executed;
         bool cancelled;
     }
@@ -105,6 +108,7 @@ contract PqVault is IERC1271 {
     );
     event WithdrawalExecuted(uint256 indexed id);
     event WithdrawalCancelled(uint256 indexed id);
+    event WithdrawalExpired(uint256 indexed id);
     event FeeCollected(address indexed asset, uint256 amount);
     event FeeDeferred(address indexed asset, uint256 amount);
     event RecoveryInitiated(
@@ -119,6 +123,9 @@ contract PqVault is IERC1271 {
     error DeadlinePassed();
     error NotYetExecutable();
     error AlreadyClosed();
+    error InvalidId();
+    error InvalidRecipient();
+    error NotExpired();
     error LengthMismatch();
     error QuorumNotMet();
     error NotSigner();
@@ -162,13 +169,17 @@ contract PqVault is IERC1271 {
             _guardians.push(config_.guardians[i]);
         }
         for (uint256 i; i < assetCount; ++i) {
-            isAsset[config_.assets[i]] = true;
-            largeThreshold[config_.assets[i]] = config_.largeThresholds[i];
+            address asset = config_.assets[i];
+            if (isAsset[asset]) revert InvalidConfig();
+            if (asset != ETH && asset.code.length == 0) revert InvalidConfig();
+            isAsset[asset] = true;
+            largeThreshold[asset] = config_.largeThresholds[i];
         }
     }
 
     /// @notice Deposits the native asset.
     function deposit() external payable {
+        if (!isAsset[ETH]) revert NotAsset();
         if (msg.value == 0) revert ZeroAmount();
         uint256 oldBalance = balanceOf[ETH];
         balanceOf[ETH] = oldBalance + msg.value;
@@ -193,33 +204,49 @@ contract PqVault is IERC1271 {
         emit Deposited(token, received);
     }
 
-    /// @notice Creates a withdrawal request and starts the timelock when required.
-    /// @dev Reserves the spend budget before the request is stored, so a client cannot
-    ///      queue many requests inside the limit and execute them all at once.
-    function requestWithdrawal(address asset, address to, uint256 amount, uint64 deadline)
-        external
-        returns (uint256 id)
-    {
+    /// @notice Creates a withdrawal request authorized by one current signer and starts the timelock when required.
+    /// @dev Requires a valid ML-DSA signature from a current signer over `requestDigest(...)` so
+    ///      unauthenticated callers cannot exhaust `PqPolicy` spend limits or spam storage. Reserves
+    ///      the spend budget before storing the request and records bucket starts for safe refunds.
+    function requestWithdrawal(
+        address asset,
+        address to,
+        uint256 amount,
+        uint64 deadline,
+        bytes calldata publicKey,
+        bytes calldata signature
+    ) external returns (uint256 id) {
+        if (_locked) revert Reentrant();
         if (!isAsset[asset]) revert NotAsset();
+        if (to == address(0) || to == address(this)) revert InvalidRecipient();
         if (amount == 0) revert ZeroAmount();
         if (amount > balanceOf[asset]) revert InsufficientBalance();
-        if (deadline <= block.timestamp) revert DeadlinePassed();
 
-        policy.reserve(asset, amount);
-
-        id = requestCount++;
         uint64 executeAfter = uint64(block.timestamp);
         if (amount > largeThreshold[asset]) {
             executeAfter = uint64(block.timestamp + TIMELOCK);
         }
+        if (deadline <= block.timestamp || deadline <= executeAfter) revert DeadlinePassed();
+
+        id = requestCount;
+        bytes32 pkHash = keccak256(publicKey);
+        if (!_contains(_signers, pkHash)) revert NotSigner();
+        if (!IPqVerifier(verifier).verify(publicKey, signature, requestDigest(id, asset, to, amount, deadline))) {
+            revert BadSignature();
+        }
+
+        requestCount = id + 1;
+        (uint64 dailyStart, uint64 monthlyStart) = policy.reserve(asset, amount);
 
         _requests[id] = Request({
             asset: asset,
+            monthlyStart: monthlyStart,
             to: to,
             amount: amount,
             nonce: id,
             deadline: deadline,
             executeAfter: executeAfter,
+            dailyStart: dailyStart,
             executed: false,
             cancelled: false
         });
@@ -230,6 +257,7 @@ contract PqVault is IERC1271 {
     /// @notice Executes a withdrawal with a quorum of ML-DSA signatures.
     function executeWithdrawal(uint256 id, bytes[] calldata publicKeys, bytes[] calldata signatures) external {
         if (_locked) revert Reentrant();
+        if (id >= requestCount) revert InvalidId();
 
         Request storage request = _requests[id];
         if (request.executed || request.cancelled) revert AlreadyClosed();
@@ -274,16 +302,33 @@ contract PqVault is IERC1271 {
 
     /// @notice Cancels a pending withdrawal with a quorum of guardian signatures.
     /// @dev Guardians can stop a withdrawal but cannot move funds. The reserved budget is
-    ///      returned because the money never moved.
+    ///      returned only into the matching open buckets because the money never moved.
     function cancelWithdrawal(uint256 id, bytes[] calldata publicKeys, bytes[] calldata signatures) external {
+        if (_locked) revert Reentrant();
+        if (id >= requestCount) revert InvalidId();
         Request storage request = _requests[id];
         if (request.executed || request.cancelled) revert AlreadyClosed();
 
         _checkQuorum(_guardians, guardianThreshold, publicKeys, signatures, cancelDigest(id));
 
         request.cancelled = true;
-        policy.release(request.asset, request.amount);
+        policy.release(request.asset, request.amount, request.dailyStart, request.monthlyStart);
         emit WithdrawalCancelled(id);
+    }
+
+    /// @notice Closes an expired withdrawal request and returns its reserved policy budget.
+    /// @dev Callable by anyone once `block.timestamp >= request.deadline`, so failed or stale
+    ///      requests cannot lock spend limits indefinitely when guardians are unavailable.
+    function expireWithdrawal(uint256 id) external {
+        if (_locked) revert Reentrant();
+        if (id >= requestCount) revert InvalidId();
+        Request storage request = _requests[id];
+        if (request.executed || request.cancelled) revert AlreadyClosed();
+        if (block.timestamp < request.deadline) revert NotExpired();
+
+        request.cancelled = true;
+        policy.release(request.asset, request.amount, request.dailyStart, request.monthlyStart);
+        emit WithdrawalExpired(id);
     }
 
     /// @notice Initiates a signer-set change with a guardian quorum.
@@ -322,6 +367,7 @@ contract PqVault is IERC1271 {
 
     /// @notice Vetoes a pending recovery with one current signer signature.
     function vetoRecovery(uint256 id, bytes calldata publicKey, bytes calldata signature) external {
+        if (id >= recoveryCount) revert InvalidId();
         Recovery storage recovery = _recoveries[id];
         if (recovery.executed || recovery.cancelled) revert RecoveryClosed();
 
@@ -335,6 +381,7 @@ contract PqVault is IERC1271 {
 
     /// @notice Executes a recovery after its delay. Anyone may submit the stored set.
     function executeRecovery(uint256 id, bytes32[] calldata newSigners) external {
+        if (id >= recoveryCount) revert InvalidId();
         Recovery storage recovery = _recoveries[id];
         if (recovery.executed || recovery.cancelled) revert RecoveryClosed();
         if (block.timestamp < recovery.executeAfter) revert RecoveryNotYetExecutable();
@@ -351,6 +398,15 @@ contract PqVault is IERC1271 {
     ///      instead of reverting, matching EIP-1271 and Safe contract-signature checks.
     function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
         return _verifyEncodedQuorum(erc1271Digest(hash), signature) ? _ERC1271_MAGIC : _ERC1271_INVALID;
+    }
+
+    /// @notice Digest one current signer authorizes to create a withdrawal request.
+    function requestDigest(uint256 id, address asset, address to, uint256 amount, uint64 deadline)
+        public
+        view
+        returns (bytes32)
+    {
+        return keccak256(abi.encode(DOMAIN_REQUEST, block.chainid, address(this), id, asset, to, amount, deadline));
     }
 
     /// @notice Digest the signers authorize for a request.
@@ -490,7 +546,11 @@ contract PqVault is IERC1271 {
         for (uint256 j; j < seenCount; ++j) {
             if (seen[j] == pkHash) return (SignerCheck.DuplicateKey, pkHash);
         }
-        if (!verifier_.verify(pk, sig, digest)) return (SignerCheck.BadSignature, pkHash);
+        try verifier_.verify(pk, sig, digest) returns (bool ok) {
+            if (!ok) return (SignerCheck.BadSignature, pkHash);
+        } catch {
+            return (SignerCheck.BadSignature, pkHash);
+        }
         return (SignerCheck.Valid, pkHash);
     }
 
@@ -532,19 +592,20 @@ contract PqVault is IERC1271 {
     }
 
     function _validateConfigSet(bytes32[] memory set, uint8 required) private pure {
-        if (set.length == 0 || required == 0 || required > set.length || _hasDuplicate(set)) {
+        if (set.length == 0 || required == 0 || required > set.length || _hasZeroOrDuplicate(set)) {
             revert InvalidConfig();
         }
     }
 
     function _validateRecoverySet(bytes32[] memory set, uint8 required) private pure {
-        if (set.length == 0 || required == 0 || required > set.length || _hasDuplicate(set)) {
+        if (set.length == 0 || required == 0 || required > set.length || _hasZeroOrDuplicate(set)) {
             revert InvalidSignerSet();
         }
     }
 
-    function _hasDuplicate(bytes32[] memory set) private pure returns (bool) {
+    function _hasZeroOrDuplicate(bytes32[] memory set) private pure returns (bool) {
         for (uint256 i; i < set.length; ++i) {
+            if (set[i] == bytes32(0)) return true;
             for (uint256 j; j < i; ++j) {
                 if (set[i] == set[j]) return true;
             }
@@ -561,6 +622,7 @@ contract PqVault is IERC1271 {
     }
 
     function _payFee(address asset, uint256 amount) private {
+        // `_locked` prevents reentrancy into `claimFee` or `executeWithdrawal` during `_trySendFee`.
         if (_trySendFee(asset, amount)) {
             emit FeeCollected(asset, amount);
         } else {
@@ -575,7 +637,7 @@ contract PqVault is IERC1271 {
         } else {
             bytes memory data;
             (ok, data) = asset.call(abi.encodeWithSelector(bytes4(0xa9059cbb), feeRecipient, amount));
-            ok = ok && (data.length == 0 || (data.length >= 32 && abi.decode(data, (bool))));
+            ok = ok && (data.length == 0 ? asset.code.length > 0 : (data.length >= 32 && abi.decode(data, (bool))));
         }
     }
 
@@ -596,11 +658,15 @@ contract PqVault is IERC1271 {
 
     function _safeTransfer(address token, address to, uint256 amount) private {
         (bool ok, bytes memory data) = token.call(abi.encodeWithSelector(bytes4(0xa9059cbb), to, amount));
-        if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) revert TransferFailed();
+        if (!ok || (data.length == 0 ? token.code.length == 0 : (data.length < 32 || !abi.decode(data, (bool))))) {
+            revert TransferFailed();
+        }
     }
 
     function _safeTransferFrom(address token, address from, address to, uint256 amount) private {
         (bool ok, bytes memory data) = token.call(abi.encodeWithSelector(bytes4(0x23b872dd), from, to, amount));
-        if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) revert TransferFailed();
+        if (!ok || (data.length == 0 ? token.code.length == 0 : (data.length < 32 || !abi.decode(data, (bool))))) {
+            revert TransferFailed();
+        }
     }
 }

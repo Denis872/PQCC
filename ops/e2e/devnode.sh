@@ -69,6 +69,17 @@ send_json() { cast send "$@" --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" -
 
 read_id() { cast call "$VAULT" "requestCount()(uint256)" --rpc-url "$RPC_URL" | awk '{print $1 - 1}'; }
 
+req_withdraw() {
+  local asset=$1 to=$2 amount=$3 deadline=$4 seed=$5
+  local req_id req_digest signed
+  req_id=$(cast call "$VAULT" "requestCount()(uint256)" --rpc-url "$RPC_URL" | awk '{print $1}')
+  req_digest=$(cast call "$VAULT" "requestDigest(uint256,address,address,uint256,uint64)(bytes32)" \
+    "$req_id" "$asset" "$to" "$amount" "$deadline" --rpc-url "$RPC_URL")
+  signed=$(sign "$seed" "$req_digest")
+  send_json "$VAULT" "requestWithdrawal(address,address,uint256,uint64,bytes,bytes)" \
+    "$asset" "$to" "$amount" "$deadline" "$(field "$signed" public_key)" "$(field "$signed" signature)"
+}
+
 echo "== stage 0: derive keys"
 S1=$(sign "$(seed_for 1)" "0x$(printf '00%.0s' {1..32})")
 S2=$(sign "$(seed_for 2)" "0x$(printf '00%.0s' {1..32})")
@@ -134,8 +145,7 @@ stage deposit "$(send_json "$VAULT" "deposit()" --value 5ether)"
 echo "== stage 3: routine payment of 0.5 ETH, two of three signers"
 VENDOR_BEFORE=$(cast balance "$VENDOR" --rpc-url "$RPC_URL")
 deadline=$(( $(date +%s) + 432000 ))
-stage request-payment "$(send_json "$VAULT" "requestWithdrawal(address,address,uint256,uint64)" \
-  "$ZERO_ASSET" "$VENDOR" 500000000000000000 "$deadline")"
+stage request-payment "$(req_withdraw "$ZERO_ASSET" "$VENDOR" 500000000000000000 "$deadline" "$(seed_for 1)")"
 
 PAYMENT_ID=$(read_id)
 digest=$(cast call "$VAULT" "digestFor(uint256)(bytes32)" "$PAYMENT_ID" --rpc-url "$RPC_URL")
@@ -145,8 +155,7 @@ stage execute-payment "$(send_json "$VAULT" "executeWithdrawal(uint256,bytes[],b
   "[$(field "$p1" signature),$(field "$p2" signature)]")"
 
 echo "== stage 4: 2 ETH is above the threshold, the timelock must hold it"
-stage request-large "$(send_json "$VAULT" "requestWithdrawal(address,address,uint256,uint64)" \
-  "$ZERO_ASSET" "$TREASURY" 2000000000000000000 "$deadline")"
+stage request-large "$(req_withdraw "$ZERO_ASSET" "$TREASURY" 2000000000000000000 "$deadline" "$(seed_for 1)")"
 
 LARGE_ID=$(read_id)
 digest=$(cast call "$VAULT" "digestFor(uint256)(bytes32)" "$LARGE_ID" --rpc-url "$RPC_URL")
@@ -175,8 +184,7 @@ else
 fi
 
 echo "== stage 5: cancel a fresh request with two guardians"
-stage request-cancelled "$(send_json "$VAULT" "requestWithdrawal(address,address,uint256,uint64)" \
-  "$ZERO_ASSET" "$VENDOR" 100000000000000000 "$deadline")"
+stage request-cancelled "$(req_withdraw "$ZERO_ASSET" "$VENDOR" 100000000000000000 "$deadline" "$(seed_for 1)")"
 
 CANCEL_ID=$(read_id)
 cancel_digest=$(cast call "$VAULT" "cancelDigest(uint256)(bytes32)" "$CANCEL_ID" --rpc-url "$RPC_URL")
@@ -221,7 +229,7 @@ echo "== stage 6: invariants"
 balance=$(cast call "$VAULT" "balanceOf(address)(uint256)" "$ZERO_ASSET" --rpc-url "$RPC_URL" | awk '{print $1}')
 held=$(cast balance "$VAULT" --rpc-url "$RPC_URL")
 vendor_balance=$(cast balance "$VENDOR" --rpc-url "$RPC_URL")
-large_state=$(cast call "$VAULT" "getRequest(uint256)((address,address,uint256,uint256,uint64,uint64,bool,bool))" \
+large_state=$(cast call "$VAULT" "getRequest(uint256)((address,uint64,address,uint256,uint256,uint64,uint64,uint64,bool,bool))" \
   "$LARGE_ID" --rpc-url "$RPC_URL")
 
 echo "vault owes $balance, holds $held"
