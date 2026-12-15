@@ -15,17 +15,17 @@
     },
     {
       "stage": "request-payment",
-      "ref": "0xded72b742490bf82dcd8711fbb71cf0aa9bf844dc7bbfcafd8eab17e7e305ed1",
+      "ref": "0x9730286bc821ad2153e7fc1e406e53935ec2469f9e317aa84b1e862ca07c9b5a",
       "gas": "151557"
     },
     {
       "stage": "execute-payment",
-      "ref": "0x93ed7120adf78fe22574741529d72992dfb732dc1c60dd61928d766509bf7a14",
-      "gas": "819697"
+      "ref": "0x635ff715c50d6d62e7b1f068deba28c6bc6ef318490ef1e9e2cdcee479de9ff0",
+      "gas": "819944"
     },
     {
       "stage": "request-large",
-      "ref": "0x8f283a1efdaabd63ae1b19ba5d92d7b7868773620934d12d5615efe528b7e4c6",
+      "ref": "0x56c1f3f572baf8519ef89699bfbf15a5105326bada2549aa442eb9e8e48408c2",
       "gas": "154424"
     },
     {
@@ -35,7 +35,7 @@
     },
     {
       "stage": "request-cancelled",
-      "ref": "0x481bc51072827c34225a5b89a7593208c8611f41665405239cbbfe552f21ee8b",
+      "ref": "0x4c99b1330279c7cb1140aed35f67ba8db24e6794c2e39a05cfcef2914cd096dd",
       "gas": "154357"
     },
     {
