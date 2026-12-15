@@ -30,13 +30,21 @@ contract PqPolicy {
         uint192 spent;
     }
 
+    struct AssetPolicy {
+        uint64 dailyStart;
+        uint192 dailySpent;
+        uint64 monthlyStart;
+        uint192 monthlySpent;
+        uint192 txLimit;
+        bool active;
+        uint192 dailyLimit;
+        uint192 monthlyLimit;
+    }
+
     /// @notice The only address allowed to reserve and release budget.
     address public immutable vault;
 
-    mapping(address asset => bool) public isAsset;
-    mapping(address asset => Limits) private _limits;
-    mapping(address asset => Bucket) private _daily;
-    mapping(address asset => Bucket) private _monthly;
+    mapping(address asset => AssetPolicy) private _policies;
 
     event Reserved(address indexed asset, uint256 amount, uint256 dailySpent, uint256 monthlySpent);
     event Released(address indexed asset, uint256 amount);
@@ -78,9 +86,10 @@ contract PqPolicy {
 
         vault = vault_;
 
+        uint64 nowTs = uint64(block.timestamp);
         for (uint256 i; i < assets_.length; ++i) {
-            address asset = assets_[i];
-            if (isAsset[asset]) revert InvalidConfig();
+            AssetPolicy storage p = _policies[assets_[i]];
+            if (p.active) revert InvalidConfig();
 
             uint256 txLimit = txLimits_[i];
             uint256 dailyLimit = dailyLimits_[i];
@@ -94,11 +103,18 @@ contract PqPolicy {
             if (dailyLimit > monthlyLimit) revert InvalidConfig();
             if (txLimit > dailyLimit / 2) revert InvalidConfig();
 
-            isAsset[asset] = true;
-            _limits[asset] = Limits(txLimit, dailyLimit, monthlyLimit);
-            _daily[asset].start = uint64(block.timestamp);
-            _monthly[asset].start = uint64(block.timestamp);
+            p.dailyStart = nowTs;
+            p.monthlyStart = nowTs;
+            p.txLimit = uint192(txLimit);
+            p.active = true;
+            p.dailyLimit = uint192(dailyLimit);
+            p.monthlyLimit = uint192(monthlyLimit);
         }
+    }
+
+    /// @notice Returns whether `asset` is configured in this policy.
+    function isAsset(address asset) external view returns (bool) {
+        return _policies[asset].active;
     }
 
     /// @notice Reserves budget for a withdrawal request, or reverts with the limit it hit.
@@ -109,41 +125,56 @@ contract PqPolicy {
         onlyVault
         returns (uint64 dailyStart, uint64 monthlyStart)
     {
-        Limits memory limits = _limitsFor(asset);
-        if (amount > limits.txLimit) revert LimitExceeded(Kind.Transaction);
+        AssetPolicy storage p = _policies[asset];
+        uint256 txLimit = p.txLimit;
+        if (!p.active) revert UnknownAsset();
+        if (amount > txLimit) revert LimitExceeded(Kind.Transaction);
 
-        _rollDaily(asset);
-        _rollMonthly(asset);
+        dailyStart = p.dailyStart;
+        uint256 dailySpent = p.dailySpent;
+        if (block.timestamp >= uint256(dailyStart) + DAILY_WINDOW) {
+            dailyStart = uint64(block.timestamp);
+            dailySpent = 0;
+        }
+        uint256 newDaily = dailySpent + amount;
+        if (newDaily > p.dailyLimit) revert LimitExceeded(Kind.Daily);
 
-        Bucket storage daily = _daily[asset];
-        Bucket storage monthly = _monthly[asset];
+        monthlyStart = p.monthlyStart;
+        uint256 monthlySpent = p.monthlySpent;
+        if (block.timestamp >= uint256(monthlyStart) + MONTHLY_WINDOW) {
+            monthlyStart = uint64(block.timestamp);
+            monthlySpent = 0;
+        }
+        uint256 newMonthly = monthlySpent + amount;
+        if (newMonthly > p.monthlyLimit) revert LimitExceeded(Kind.Monthly);
 
-        if (daily.spent + amount > limits.dailyLimit) revert LimitExceeded(Kind.Daily);
-        if (monthly.spent + amount > limits.monthlyLimit) revert LimitExceeded(Kind.Monthly);
+        p.dailyStart = dailyStart;
+        p.dailySpent = uint192(newDaily);
+        p.monthlyStart = monthlyStart;
+        p.monthlySpent = uint192(newMonthly);
 
-        daily.spent = uint192(daily.spent + amount);
-        monthly.spent = uint192(monthly.spent + amount);
-
-        emit Reserved(asset, amount, daily.spent, monthly.spent);
-        return (daily.start, monthly.start);
+        emit Reserved(asset, amount, newDaily, newMonthly);
     }
 
     /// @notice Returns budget when a request is cancelled or expires.
     /// @dev Only refunds into a bucket if that exact window is still open and has not rolled
     ///      over, preventing stale cancellations from inflating the budget of a new window.
     function release(address asset, uint256 amount, uint64 dailyStart, uint64 monthlyStart) external onlyVault {
-        _limitsFor(asset);
+        AssetPolicy storage p = _policies[asset];
+        if (!p.active) revert UnknownAsset();
 
-        Bucket storage daily = _daily[asset];
-        if (daily.start == dailyStart && block.timestamp < uint256(dailyStart) + DAILY_WINDOW) {
-            uint256 dailySpent = daily.spent;
-            daily.spent = uint192(dailySpent > amount ? dailySpent - amount : 0);
+        if (p.dailyStart == dailyStart && block.timestamp < uint256(dailyStart) + DAILY_WINDOW) {
+            uint256 dailySpent = p.dailySpent;
+            if (dailySpent != 0) {
+                p.dailySpent = uint192(dailySpent > amount ? dailySpent - amount : 0);
+            }
         }
 
-        Bucket storage monthly = _monthly[asset];
-        if (monthly.start == monthlyStart && block.timestamp < uint256(monthlyStart) + MONTHLY_WINDOW) {
-            uint256 monthlySpent = monthly.spent;
-            monthly.spent = uint192(monthlySpent > amount ? monthlySpent - amount : 0);
+        if (p.monthlyStart == monthlyStart && block.timestamp < uint256(monthlyStart) + MONTHLY_WINDOW) {
+            uint256 monthlySpent = p.monthlySpent;
+            if (monthlySpent != 0) {
+                p.monthlySpent = uint192(monthlySpent > amount ? monthlySpent - amount : 0);
+            }
         }
 
         emit Released(asset, amount);
@@ -151,52 +182,26 @@ contract PqPolicy {
 
     /// @notice Configured limits for an asset.
     function limitsOf(address asset) external view returns (Limits memory) {
-        return _limitsFor(asset);
+        AssetPolicy storage p = _policies[asset];
+        if (!p.active) revert UnknownAsset();
+        return Limits(p.txLimit, p.dailyLimit, p.monthlyLimit);
     }
 
     /// @notice Current window state for an asset.
     function spent(address asset) external view returns (Bucket memory daily, Bucket memory monthly) {
-        return (_daily[asset], _monthly[asset]);
+        AssetPolicy storage p = _policies[asset];
+        return (Bucket(p.dailyStart, p.dailySpent), Bucket(p.monthlyStart, p.monthlySpent));
     }
 
     /// @notice Remaining budget for an asset, after applying window rollovers as of now.
     function remaining(address asset) external view returns (uint256 daily, uint256 monthly) {
-        Limits memory limits = _limitsFor(asset);
-        uint256 dailySpent = _projected(asset, true);
-        uint256 monthlySpent = _projected(asset, false);
-        daily = dailySpent >= limits.dailyLimit ? 0 : limits.dailyLimit - dailySpent;
-        monthly = monthlySpent >= limits.monthlyLimit ? 0 : limits.monthlyLimit - monthlySpent;
-    }
-
-    function _limitsFor(address asset) private view returns (Limits memory) {
-        if (!isAsset[asset]) revert UnknownAsset();
-        return _limits[asset];
-    }
-
-    /// @dev Two explicit functions instead of one that returns a storage pointer: returning
-    ///      a pointer selected by a ternary let the reset write land in a copy, so the
-    ///      counter never reset. Tests caught it; the comment is here so nobody puts the
-    ///      clever version back.
-    function _rollDaily(address asset) private {
-        Bucket storage bucket = _daily[asset];
-        if (block.timestamp >= uint256(bucket.start) + DAILY_WINDOW) {
-            bucket.start = uint64(block.timestamp);
-            bucket.spent = 0;
-        }
-    }
-
-    function _rollMonthly(address asset) private {
-        Bucket storage bucket = _monthly[asset];
-        if (block.timestamp >= uint256(bucket.start) + MONTHLY_WINDOW) {
-            bucket.start = uint64(block.timestamp);
-            bucket.spent = 0;
-        }
-    }
-
-    function _projected(address asset, bool daily) private view returns (uint256) {
-        Bucket storage bucket = daily ? _daily[asset] : _monthly[asset];
-        uint64 window = daily ? DAILY_WINDOW : MONTHLY_WINDOW;
-        if (block.timestamp >= uint256(bucket.start) + window) return 0;
-        return bucket.spent;
+        AssetPolicy storage p = _policies[asset];
+        if (!p.active) revert UnknownAsset();
+        uint256 dailySpent = block.timestamp >= uint256(p.dailyStart) + DAILY_WINDOW ? 0 : p.dailySpent;
+        uint256 monthlySpent = block.timestamp >= uint256(p.monthlyStart) + MONTHLY_WINDOW ? 0 : p.monthlySpent;
+        uint256 dailyLimit = p.dailyLimit;
+        uint256 monthlyLimit = p.monthlyLimit;
+        daily = dailySpent >= dailyLimit ? 0 : dailyLimit - dailySpent;
+        monthly = monthlySpent >= monthlyLimit ? 0 : monthlyLimit - monthlySpent;
     }
 }

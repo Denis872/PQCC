@@ -28,6 +28,8 @@ contract PqVault is IERC1271 {
 
     bytes4 private constant _ERC1271_MAGIC = IERC1271.isValidSignature.selector;
     bytes4 private constant _ERC1271_INVALID = 0xffffffff;
+    uint8 private constant _UNLOCKED = 1;
+    uint8 private constant _LOCKED = 2;
 
     /// @notice Native asset marker.
     address public constant ETH = address(0);
@@ -41,6 +43,18 @@ contract PqVault is IERC1271 {
         uint64 deadline;
         uint64 executeAfter;
         uint64 dailyStart;
+        bool executed;
+        bool cancelled;
+    }
+
+    struct StoredRequest {
+        address asset;
+        uint48 monthlyStart;
+        uint48 dailyStart;
+        address to;
+        uint48 deadline;
+        uint48 executeAfter;
+        uint192 amount;
         bool executed;
         bool cancelled;
     }
@@ -72,6 +86,7 @@ contract PqVault is IERC1271 {
 
     address public immutable verifier;
     uint8 public threshold;
+    uint8 private _locked = _UNLOCKED;
     uint8 public immutable guardianThreshold;
     /// @notice Spend-limit policy deployed by this vault, fixed at the vault's birth.
     PqPolicy public immutable policy;
@@ -79,6 +94,7 @@ contract PqVault is IERC1271 {
     PqFee public immutable fee;
     /// @notice Recipient of accrued custody fees, fixed at deployment.
     address public immutable feeRecipient;
+    bool private immutable _hasFee;
 
     mapping(address asset => bool) public isAsset;
     mapping(address asset => uint256) public balanceOf;
@@ -89,12 +105,10 @@ contract PqVault is IERC1271 {
     bytes32[] private _guardians;
 
     uint256 public requestCount;
-    mapping(uint256 id => Request) private _requests;
+    mapping(uint256 id => StoredRequest) private _requests;
 
     uint256 public recoveryCount;
     mapping(uint256 id => Recovery) private _recoveries;
-
-    bool private _locked;
 
     event Deposited(address indexed asset, uint256 amount);
     event WithdrawalRequested(
@@ -161,6 +175,7 @@ contract PqVault is IERC1271 {
             new PqPolicy(address(this), config_.assets, config_.txLimits, config_.dailyLimits, config_.monthlyLimits);
         fee = new PqFee(address(this), config_.feeRateBps, config_.feeRecipient, config_.assets);
         feeRecipient = config_.feeRecipient;
+        _hasFee = config_.feeRateBps != 0;
 
         for (uint256 i; i < config_.signers.length; ++i) {
             _signers.push(config_.signers[i]);
@@ -183,7 +198,7 @@ contract PqVault is IERC1271 {
         if (msg.value == 0) revert ZeroAmount();
         uint256 oldBalance = balanceOf[ETH];
         balanceOf[ETH] = oldBalance + msg.value;
-        fee.accrue(ETH, oldBalance);
+        if (_hasFee) fee.accrue(ETH, oldBalance);
         emit Deposited(ETH, msg.value);
     }
 
@@ -200,7 +215,7 @@ contract PqVault is IERC1271 {
 
         uint256 oldBalance = balanceOf[token];
         balanceOf[token] = oldBalance + received;
-        fee.accrue(token, oldBalance);
+        if (_hasFee) fee.accrue(token, oldBalance);
         emit Deposited(token, received);
     }
 
@@ -216,7 +231,7 @@ contract PqVault is IERC1271 {
         bytes calldata publicKey,
         bytes calldata signature
     ) external returns (uint256 id) {
-        if (_locked) revert Reentrant();
+        if (_locked == _LOCKED) revert Reentrant();
         if (!isAsset[asset]) revert NotAsset();
         if (to == address(0) || to == address(this)) revert InvalidRecipient();
         if (amount == 0) revert ZeroAmount();
@@ -226,7 +241,9 @@ contract PqVault is IERC1271 {
         if (amount > largeThreshold[asset]) {
             executeAfter = uint64(block.timestamp + TIMELOCK);
         }
-        if (deadline <= block.timestamp || deadline <= executeAfter) revert DeadlinePassed();
+        if (deadline <= block.timestamp || deadline <= executeAfter || deadline > type(uint48).max) {
+            revert DeadlinePassed();
+        }
 
         id = requestCount;
         bytes32 pkHash = keccak256(publicKey);
@@ -238,15 +255,14 @@ contract PqVault is IERC1271 {
         requestCount = id + 1;
         (uint64 dailyStart, uint64 monthlyStart) = policy.reserve(asset, amount);
 
-        _requests[id] = Request({
+        _requests[id] = StoredRequest({
             asset: asset,
-            monthlyStart: monthlyStart,
+            monthlyStart: uint48(monthlyStart),
+            dailyStart: uint48(dailyStart),
             to: to,
-            amount: amount,
-            nonce: id,
-            deadline: deadline,
-            executeAfter: executeAfter,
-            dailyStart: dailyStart,
+            deadline: uint48(deadline),
+            executeAfter: uint48(executeAfter),
+            amount: uint192(amount),
             executed: false,
             cancelled: false
         });
@@ -256,45 +272,46 @@ contract PqVault is IERC1271 {
 
     /// @notice Executes a withdrawal with a quorum of ML-DSA signatures.
     function executeWithdrawal(uint256 id, bytes[] calldata publicKeys, bytes[] calldata signatures) external {
-        if (_locked) revert Reentrant();
+        if (_locked == _LOCKED) revert Reentrant();
         if (id >= requestCount) revert InvalidId();
 
-        Request storage request = _requests[id];
+        StoredRequest storage request = _requests[id];
         if (request.executed || request.cancelled) revert AlreadyClosed();
         if (block.timestamp < request.executeAfter) revert NotYetExecutable();
         if (request.deadline <= block.timestamp) revert DeadlinePassed();
 
-        _checkQuorum(_signers, threshold, publicKeys, signatures, digestFor(id));
+        StoredRequest memory r = request;
+        _checkQuorum(_signers, threshold, publicKeys, signatures, _withdrawDigest(id, r));
 
-        uint256 available = balanceOf[request.asset];
-        if (request.amount > available) revert InsufficientBalance();
+        uint256 available = balanceOf[r.asset];
+        if (r.amount > available) revert InsufficientBalance();
 
-        uint256 feeDue = fee.pending(request.asset, available);
+        uint256 feeDue = _hasFee ? fee.pending(r.asset, available) : 0;
         uint256 feePaid = feeDue > available ? available : feeDue;
-        uint256 payout = available - request.amount >= feePaid ? request.amount : available - feePaid;
+        uint256 payout = available - r.amount >= feePaid ? r.amount : available - feePaid;
 
         request.executed = true;
-        balanceOf[request.asset] = available - payout - feePaid;
+        balanceOf[r.asset] = available - payout - feePaid;
 
-        _locked = true;
-        fee.consume(request.asset, available);
-        if (payout > 0) _send(request.asset, request.to, payout);
-        if (feePaid > 0) _payFee(request.asset, feePaid);
-        _locked = false;
+        _locked = _LOCKED;
+        if (_hasFee) fee.consume(r.asset, available);
+        if (payout > 0) _send(r.asset, r.to, payout);
+        if (feePaid > 0) _payFee(r.asset, feePaid);
+        _locked = _UNLOCKED;
 
         emit WithdrawalExecuted(id);
     }
 
     /// @notice Transfers previously deferred custody fees to the immutable fee recipient.
     function claimFee(address asset) external {
-        if (_locked) revert Reentrant();
+        if (_locked == _LOCKED) revert Reentrant();
         uint256 amount = claimableFee[asset];
         if (amount == 0) revert ZeroAmount();
 
         claimableFee[asset] = 0;
-        _locked = true;
+        _locked = _LOCKED;
         bool ok = _trySendFee(asset, amount);
-        _locked = false;
+        _locked = _UNLOCKED;
         if (!ok) revert TransferFailed();
 
         emit FeeCollected(asset, amount);
@@ -304,9 +321,9 @@ contract PqVault is IERC1271 {
     /// @dev Guardians can stop a withdrawal but cannot move funds. The reserved budget is
     ///      returned only into the matching open buckets because the money never moved.
     function cancelWithdrawal(uint256 id, bytes[] calldata publicKeys, bytes[] calldata signatures) external {
-        if (_locked) revert Reentrant();
+        if (_locked == _LOCKED) revert Reentrant();
         if (id >= requestCount) revert InvalidId();
-        Request storage request = _requests[id];
+        StoredRequest storage request = _requests[id];
         if (request.executed || request.cancelled) revert AlreadyClosed();
 
         _checkQuorum(_guardians, guardianThreshold, publicKeys, signatures, cancelDigest(id));
@@ -320,9 +337,9 @@ contract PqVault is IERC1271 {
     /// @dev Callable by anyone once `block.timestamp >= request.deadline`, so failed or stale
     ///      requests cannot lock spend limits indefinitely when guardians are unavailable.
     function expireWithdrawal(uint256 id) external {
-        if (_locked) revert Reentrant();
+        if (_locked == _LOCKED) revert Reentrant();
         if (id >= requestCount) revert InvalidId();
-        Request storage request = _requests[id];
+        StoredRequest storage request = _requests[id];
         if (request.executed || request.cancelled) revert AlreadyClosed();
         if (block.timestamp < request.deadline) revert NotExpired();
 
@@ -411,19 +428,7 @@ contract PqVault is IERC1271 {
 
     /// @notice Digest the signers authorize for a request.
     function digestFor(uint256 id) public view returns (bytes32) {
-        Request storage request = _requests[id];
-        return keccak256(
-            abi.encode(
-                DOMAIN_WITHDRAW,
-                block.chainid,
-                address(this),
-                request.asset,
-                request.to,
-                request.amount,
-                request.nonce,
-                request.deadline
-            )
-        );
+        return _withdrawDigest(id, _requests[id]);
     }
 
     /// @notice Digest the guardians authorize to cancel a request.
@@ -459,7 +464,19 @@ contract PqVault is IERC1271 {
 
     /// @notice Full request data.
     function getRequest(uint256 id) external view returns (Request memory) {
-        return _requests[id];
+        StoredRequest memory r = _requests[id];
+        return Request({
+            asset: r.asset,
+            monthlyStart: r.monthlyStart,
+            to: r.to,
+            amount: r.amount,
+            nonce: r.deadline > 0 ? id : 0,
+            deadline: r.deadline,
+            executeAfter: r.executeAfter,
+            dailyStart: r.dailyStart,
+            executed: r.executed,
+            cancelled: r.cancelled
+        });
     }
 
     /// @notice Signer key hashes.
@@ -470,6 +487,21 @@ contract PqVault is IERC1271 {
     /// @notice Guardian key hashes.
     function guardians() external view returns (bytes32[] memory) {
         return _guardians;
+    }
+
+    function _withdrawDigest(uint256 id, StoredRequest memory request) private view returns (bytes32) {
+        return keccak256(
+            abi.encode(
+                DOMAIN_WITHDRAW,
+                block.chainid,
+                address(this),
+                request.asset,
+                request.to,
+                request.amount,
+                request.deadline > 0 ? id : 0,
+                request.deadline
+            )
+        );
     }
 
     function _recoveryDigest(uint256 id, bytes32 newSignersHash, uint8 newThreshold) private view returns (bytes32) {
@@ -494,14 +526,14 @@ contract PqVault is IERC1271 {
         if (publicKeys.length < required) revert QuorumNotMet();
 
         IPqVerifier verifier_ = IPqVerifier(verifier);
-        bytes32[] memory seen = new bytes32[](publicKeys.length);
+        uint256 seenMask = 0;
         for (uint256 i; i < publicKeys.length; ++i) {
-            (SignerCheck status, bytes32 pkHash) =
-                _verifySignerEntry(verifier_, hashes, seen, i, publicKeys[i], signatures[i], digest);
+            (SignerCheck status, uint256 nextMask) =
+                _verifySignerEntry(verifier_, hashes, seenMask, publicKeys[i], signatures[i], digest);
             if (status == SignerCheck.NotSigner) revert NotSigner();
             if (status == SignerCheck.DuplicateKey) revert DuplicateKey();
             if (status == SignerCheck.BadSignature) revert BadSignature();
-            seen[i] = pkHash;
+            seenMask = nextMask;
         }
     }
 
@@ -518,15 +550,15 @@ contract PqVault is IERC1271 {
         }
 
         IPqVerifier verifier_ = IPqVerifier(verifier);
-        bytes32[] memory seen = new bytes32[](count);
+        uint256 seenMask = 0;
         for (uint256 i; i < count; ++i) {
             (bool pkOk, bytes calldata pk) = _readSlice(encoded, pksHeads, i);
             (bool sigOk, bytes calldata sig) = _readSlice(encoded, sigsHeads, i);
             if (!pkOk || !sigOk) return false;
 
-            (SignerCheck status, bytes32 pkHash) = _verifySignerEntry(verifier_, _signers, seen, i, pk, sig, digest);
+            (SignerCheck status, uint256 nextMask) = _verifySignerEntry(verifier_, _signers, seenMask, pk, sig, digest);
             if (status != SignerCheck.Valid) return false;
-            seen[i] = pkHash;
+            seenMask = nextMask;
         }
 
         return true;
@@ -535,23 +567,21 @@ contract PqVault is IERC1271 {
     function _verifySignerEntry(
         IPqVerifier verifier_,
         bytes32[] storage hashes,
-        bytes32[] memory seen,
-        uint256 seenCount,
+        uint256 seenMask,
         bytes calldata pk,
         bytes calldata sig,
         bytes32 digest
-    ) private view returns (SignerCheck status, bytes32 pkHash) {
-        pkHash = keccak256(pk);
-        if (!_contains(hashes, pkHash)) return (SignerCheck.NotSigner, pkHash);
-        for (uint256 j; j < seenCount; ++j) {
-            if (seen[j] == pkHash) return (SignerCheck.DuplicateKey, pkHash);
-        }
+    ) private view returns (SignerCheck status, uint256 nextMask) {
+        (bool found, uint256 idx) = _indexOf(hashes, keccak256(pk));
+        if (!found) return (SignerCheck.NotSigner, seenMask);
+        uint256 bit = 1 << idx;
+        if ((seenMask & bit) != 0) return (SignerCheck.DuplicateKey, seenMask);
         try verifier_.verify(pk, sig, digest) returns (bool ok) {
-            if (!ok) return (SignerCheck.BadSignature, pkHash);
+            if (!ok) return (SignerCheck.BadSignature, seenMask);
         } catch {
-            return (SignerCheck.BadSignature, pkHash);
+            return (SignerCheck.BadSignature, seenMask);
         }
-        return (SignerCheck.Valid, pkHash);
+        return (SignerCheck.Valid, seenMask | bit);
     }
 
     function _arrayMeta(bytes calldata data, uint256 offset)
@@ -584,21 +614,26 @@ contract PqVault is IERC1271 {
         return abi.decode(data[offset:offset + 32], (uint256));
     }
 
-    function _contains(bytes32[] storage hashes, bytes32 hash) private view returns (bool) {
+    function _indexOf(bytes32[] storage hashes, bytes32 hash) private view returns (bool found, uint256 index) {
         for (uint256 i; i < hashes.length; ++i) {
-            if (hashes[i] == hash) return true;
+            if (hashes[i] == hash) return (true, i);
         }
-        return false;
+        return (false, 0);
+    }
+
+    function _contains(bytes32[] storage hashes, bytes32 hash) private view returns (bool) {
+        (bool found,) = _indexOf(hashes, hash);
+        return found;
     }
 
     function _validateConfigSet(bytes32[] memory set, uint8 required) private pure {
-        if (set.length == 0 || required == 0 || required > set.length || _hasZeroOrDuplicate(set)) {
+        if (set.length == 0 || set.length > 255 || required == 0 || required > set.length || _hasZeroOrDuplicate(set)) {
             revert InvalidConfig();
         }
     }
 
     function _validateRecoverySet(bytes32[] memory set, uint8 required) private pure {
-        if (set.length == 0 || required == 0 || required > set.length || _hasZeroOrDuplicate(set)) {
+        if (set.length == 0 || set.length > 255 || required == 0 || required > set.length || _hasZeroOrDuplicate(set)) {
             revert InvalidSignerSet();
         }
     }

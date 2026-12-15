@@ -283,6 +283,9 @@ contract PqVaultTest is Test {
         vault.deposit{value: 1 ether}();
         vm.expectRevert(PqVault.DeadlinePassed.selector);
         vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, uint64(block.timestamp), pkA, hex"");
+
+        vm.expectRevert(PqVault.DeadlinePassed.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, uint64(type(uint48).max) + 1, pkA, hex"");
     }
 
     function test_request_beyond_balance_reverts() public {

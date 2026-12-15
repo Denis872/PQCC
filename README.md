@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, e2e | ~93% | weeks 1–6, fuzz/liboqs, gas snapshot, security review, threat model v3 and `7.5` fixes done; gas opt (`7.3`), UI/QR and fork tests remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~58% | about 32 of 57 Phase 0 tasks closed and 3 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, e2e | ~95% | weeks 1–7 complete (`7.5` fixes and `7.3` gas opt done); UI/QR and fork tests remain |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~60% | about 33 of 57 Phase 0 tasks closed and 3 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -70,9 +70,9 @@ internal estimate, not a certified metric:
 - **Wallet/UI:** the browser page for deposits, requests and quorum collection,
   and the air-gapped QR flow.
 - **Security:** [internal security review](docs/reports/security-review.md)
-  (0 Critical; all 10 findings from v1 closed or mitigated in `7.5`) and
-  [threat model v3](docs/threat-model.md) are complete; the −10% gas
-  optimisation target (`7.3`) remains.
+  (0 Critical; all 10 findings from v1 closed or mitigated in `7.5`),
+  [threat model v3](docs/threat-model.md) and [gas optimisation (`7.3`)](docs/reports/gas-optimization.md)
+  (−20.3% combined withdrawal median, −15% on end-to-end withdrawal tests) are complete.
 - **Gate 0:** two independent audits and three signed LOIs.
 - **Release:** freeze/SBOM/contract hashes, audit package and contest, monitoring
   and runbook, deploy multisig, and the Arbitrum One launch with limits.
@@ -121,6 +121,7 @@ Internal documents are written in Russian; code and public pages are in English.
 | [docs/threat-model.md](docs/threat-model.md) | adversaries, quantum threats, Arbitrum/Stylus countermeasures (v3) |
 | [docs/toolchain.md](docs/toolchain.md) | what is installed, what is missing, why |
 | [docs/reports/e2e.md](docs/reports/e2e.md) | devnode scenario, gas by stage, policy and recovery |
+| [docs/reports/gas-optimization.md](docs/reports/gas-optimization.md) | `7.3` contract gas optimisation results (−20.3% withdrawal median) |
 | [docs/reports/security-review.md](docs/reports/security-review.md) | internal security review report (7.1) and findings tracker |
 | [docs/reports/week-1.md](docs/reports/week-1.md) | verifier measurements and Gate 0 status |
 | [PLAN.md](PLAN.md) | long-term L1 plan, Phase 3 and later |

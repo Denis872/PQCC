@@ -17,15 +17,16 @@
   три верификатора (ACVP, fuzz/mutation и 10⁶ diff-прогон против `liboqs`),
   vault с лимитами, комиссией `PqFee`, guardian recovery и ERC-1271,
   WASM-подписант, e2e, инвариант-тесты на ≥10⁶ вызовов, gas snapshot gate (+5%) в PR CI,
-  отчёт внутреннего security-ревью ([security-review.md](docs/reports/security-review.md): 0 Critical, все `F-01`..`F-10` закрыты/смягчены в `7.5`)
+  отчёт внутреннего security-ревью ([security-review.md](docs/reports/security-review.md): 0 Critical, все `F-01`..`F-10` закрыты/смягчены в `7.5`),
+  отчёт оптимизации газа ([gas-optimization.md](docs/reports/gas-optimization.md): −20.27% к медиане `request + execute` в `7.3`)
   и утверждённая [модель угроз v3](docs/threat-model.md).
-- **Оценка:** v1 engineering — около **93%**, Phase 0 / Gate 0 — около **58%**,
+- **Оценка:** v1 engineering — около **95%**, Phase 0 / Gate 0 — около **60%**,
   публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
   [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
 - **Главный блокер:** не код, а **два аудита**, **три LOI**
   и заблокированный Sepolia-деплой (пауза Stylus-активаций).
-- **Следующие шаги по коду:** `7.3` оптимизация газа (−10% к выводу под
-  обновлённым `contracts/.gas-snapshot`) и `contracts/test/fork/`; UI/QR идут параллельно.
+- **Следующие шаги по коду:** `contracts/test/fork/` (реальные USDC/ARB), UI кошелька (`5.4`)
+  и air-gapped QR (`6.4`); по треку фриза и аудитов — `8.1`..`8.4`.
 
 ## 1. Границы, которые нельзя нарушать
 
@@ -51,11 +52,11 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | Слой | Что уже есть | Чего ещё нет |
 |---|---|---|
 | Верификатор | ML-DSA-44/65/87 на общем Rust-ядре, три Stylus-крейта, KAT/ACVP, fuzz/mutation (`core/tests/fuzz.rs`), изолированные `fuzz/` и `diff-liboqs/` (прогон `diff-liboqs.yml` на Linux CI зелёный), размер 15 763 / 16 282 / 16 428 Б, газ 373 571 / 559 011 / 856 210 на devnode | Sepolia-деплой и формальный перезамер |
-| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, авторизованный вывод 2/3, timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps, recovery, ERC-1271 (`isValidSignature` + Safe), инварианты (1M вызовов в `deep`), обновлённый `contracts/.gas-snapshot` (97 тестов) | fork-тесты, газ-оптимизация `7.3` |
+| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, авторизованный вывод 2/3, timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps, recovery, ERC-1271 (`isValidSignature` + Safe), инварианты (1M вызовов в `deep`), оптимизация газа `7.3` (−20.27% к медиане `request+execute`), обновлённый `contracts/.gas-snapshot` (97 тестов) | fork-тесты |
 | Кошелёк | Rust/WASM-ядро подписанта (`pq_zeroize`, zero clippy warnings), ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM | браузерная страница vault, QR, сбор подписей |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи (`devnode.sh` обновлён под `requestDigest` для `F-01`) | исполнение после timelock на цепи (Nitro не умеет двигать время) |
 | CI | `pr.yml` (+ gas snapshot gate `+5%` и `wallet` fmt/clippy), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `deploy-sepolia.yml`, `diff-liboqs.yml`; `cargo-stylus` и `liboqs 0.15.0` кэшируются | freeze/SBOM, мониторинг |
-| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`) | audit package |
+| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `gas-optimization` (`7.3`) | audit package |
 | Gate 0 | 3 критерия из 6: размер, газ, стоимость вывода (на devnode) | Sepolia, два аудита, три LOI |
 
 **Числа, на которые можно ссылаться:**
@@ -64,7 +65,8 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 - E2E, run #18/#19: исполнение платежа 804 096 газа, отмена 778 377,
   `recovery-init` 816 172, `recovery-veto` 390 795; из них 373 571 — проверка
   ML-DSA-44, остальное — состояние хранилища. До прогрева кэша было 62.2M/62.1M.
-- `PqVault` runtime **12 544 Б**, initcode **20 009 Б**; `PqVaultFactory` runtime **21 659 Б** (запас **2 917 Б** до лимита 24 576 Б).
+- `PqVault` runtime **12 830 Б**, initcode **20 324 Б**; `PqVaultFactory` runtime **21 974 Б** (запас **2 602 Б** до лимита 24 576 Б).
+- Оптимизация `7.3`: `requestWithdrawal` median `157 886` (−15.06%), `executeWithdrawal` median `98 429` (−27.40%), `test_withdraw_executes_with_quorum` `372 587` (−15.04%).
 - `cargo-stylus` в CI кэшируется; e2e run #19 занял 1 мин 48 с вместо 5:42.
 
 ## 3. Что реализовано и как это устроено
@@ -153,9 +155,7 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 
 ### 4.1 До аудита (P0)
 
-| # | Задача | DoD и подсказки |
-|---|---|---|
-| 7.3 | **Оптимизация газа** | Цель −10% к газу вывода; выполнять после `7.5` под контролем обновлённого `contracts/.gas-snapshot` и `ops/ci/check_gas_snapshot.py`. |
+Неделя 7 (`7.1`..`7.5`) закрыта полностью; следующий рубеж — заморозка `8.1`, аудит-пакет `8.2` и fork-тесты (`4.2`).
 
 ### 4.2 Продукт (P1)
 
@@ -305,6 +305,7 @@ node sign.mjs --param 44 --seed <seed> --digest <digest>
 | [ops/e2e/devnode.sh](ops/e2e/devnode.sh) | сценарий Nitro devnode |
 | [.github/workflows/e2e-devnode.yml](.github/workflows/e2e-devnode.yml) | CI сценария |
 | [docs/reports/e2e.md](docs/reports/e2e.md) | газ, стадии, ограничения e2e |
+| [docs/reports/gas-optimization.md](docs/reports/gas-optimization.md) | отчёт оптимизации газа (`7.3`, −20.27% к медиане `request+execute`) |
 | [docs/reports/security-review.md](docs/reports/security-review.md) | отчёт внутреннего security-ревью (`7.1`) и трекер находок `F-01`..`F-10` |
 | [docs/reports/week-1.md](docs/reports/week-1.md) | числа верификатора и статус Gate 0 |
 | [wallet/README.md](wallet/README.md) | что есть и чего нет в кошельке |
@@ -320,17 +321,16 @@ docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
 (Stylus-верификатор ML-DSA, Solidity-vault). Цель и границы — в GOAL.md:
 никакого токена, кастоди, owner/pause/proxy, обещаний доходности.
 
-Состояние на 15.12.2026: Phase 0 в работе; верификаторы (ACVP, fuzz и 10⁶ diff
-против liboqs), vault, policy, PqFee (механизм 0–25 bps), recovery, ERC-1271 (+ Safe),
-инварианты (1M вызовов в deep), gas snapshot gate (+5% в pr.yml), отчёт 7.1
-(docs/reports/security-review.md: 0 Critical; F-01..F-10 закрыты/смягчены в 7.5),
-threat model v3 (docs/threat-model.md), WASM-подписант (pq_zeroize, 0 warnings) и
-e2e на Nitro готовы; 98 Foundry-тестов (97 в .gas-snapshot);
-Gate 0 открыт (3/6), аудиты 0/2, LOI 0/3, Sepolia заблокирован паузой Stylus.
+Состояние на 15.12.2026: Phase 0 в работе (~60% по задачам, v1 engineering ~95%);
+верификаторы (ACVP, fuzz и 10⁶ diff против liboqs), vault, policy, PqFee (0–25 bps),
+recovery, ERC-1271 (+ Safe), инварианты (1M вызовов в deep), gas snapshot gate (+5% в pr.yml),
+внутреннее ревью 7.1 + фиксы 7.5 + оптимизация газа 7.3 (−20.27% к медиане вывода),
+threat model v3, WASM-подписант (pq_zeroize, 0 warnings) и e2e на Nitro готовы;
+98 Foundry-тестов (97 в .gas-snapshot); Gate 0 открыт (3/6), аудиты 0/2, LOI 0/3, Sepolia заблокирован.
 
 Следующие шаги по приоритету:
-1) 7.3 — оптимизация газа (−10% к выводу под контролем обновлённого .gas-snapshot);
-2) fork-тесты реальных USDC/ARB (contracts/test/fork).
+1) fork-тесты реальных USDC/ARB (contracts/test/fork) и/или UI/QR (5.4 / 6.4);
+2) подготовка заморозки 8.1 и пакета аудита 8.2 (после готовности UI/QR и fork-тестов).
 Параллельно 5.4 UI и 6.4 QR; тариф/получатель для PqFee (W-06) выбираются до запуска.
 Не начинай Phase 2 до Gate 1.
 

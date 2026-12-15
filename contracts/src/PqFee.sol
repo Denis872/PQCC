@@ -19,13 +19,17 @@ contract PqFee {
     uint256 private constant Q_BASE = 367174306308080274681541682549111833629090514540970839800410908193;
     uint256 private constant R_BASE = 168649639936;
 
+    struct AssetLedger {
+        uint256 accrued;
+        uint64 lastAccrued;
+        bool active;
+    }
+
     address public immutable vault;
     uint16 public immutable feeRateBps;
     address public immutable feeRecipient;
 
-    mapping(address asset => bool) public isAsset;
-    mapping(address asset => uint64) private _lastAccrued;
-    mapping(address asset => uint256) private _accrued;
+    mapping(address asset => AssetLedger) private _ledger;
 
     event Accrued(address indexed asset, uint256 added, uint256 totalAccrued);
     event Charged(address indexed asset, uint256 amount);
@@ -51,57 +55,82 @@ contract PqFee {
 
         uint64 nowTs = uint64(block.timestamp);
         for (uint256 i; i < assets_.length; ++i) {
-            if (isAsset[assets_[i]]) revert InvalidConfig();
-            isAsset[assets_[i]] = true;
-            _lastAccrued[assets_[i]] = nowTs;
+            AssetLedger storage entry = _ledger[assets_[i]];
+            if (entry.active) revert InvalidConfig();
+            entry.active = true;
+            entry.lastAccrued = nowTs;
         }
+    }
+
+    /// @notice Returns whether `asset` is tracked by this fee module.
+    function isAsset(address asset) external view returns (bool) {
+        return _ledger[asset].active;
     }
 
     /// @notice Accrues pro-rata fee over `balance` since the previous update.
     /// @dev Must be called by the vault before `balanceOf[asset]` changes.
     function accrue(address asset, uint256 balance) external onlyVault {
-        if (!isAsset[asset]) revert UnknownAsset();
-        _accrue(asset, balance);
+        AssetLedger storage entry = _ledger[asset];
+        if (!entry.active) revert UnknownAsset();
+        _accrue(asset, entry, balance);
     }
 
-    /// @notice Accrues up to now and clears the accrued ledger up to `balance`.
-    /// @dev Never reverts on an empty or insufficient balance: caps the settled fee at
-    ///      `balance` and resets the ledger so unpaid fee debt never blocks a client exit.
+    /// @notice Accrues up to now and clears the accrued ledger, capping settled fee at `balance`.
+    /// @dev Never reverts on an empty or insufficient balance: resets the ledger so unpaid
+    ///      fee debt never blocks a client exit, while avoiding redundant zero-writes.
     function consume(address asset, uint256 balance) external onlyVault {
-        if (!isAsset[asset]) revert UnknownAsset();
-        uint256 total = _accrue(asset, balance);
+        AssetLedger storage entry = _ledger[asset];
+        if (!entry.active) revert UnknownAsset();
+
+        uint256 last = entry.lastAccrued;
+        uint256 added = _pendingFrom(last, balance);
+        if (block.timestamp > last) {
+            entry.lastAccrued = uint64(block.timestamp);
+        }
+
+        uint256 prevAccrued = entry.accrued;
+        uint256 total = _saturatingAdd(prevAccrued, added);
+        if (prevAccrued != 0) {
+            entry.accrued = 0;
+        }
+
         uint256 feePaid = total > balance ? balance : total;
-        _accrued[asset] = 0;
+        if (added > 0) emit Accrued(asset, added, total);
         emit Charged(asset, feePaid);
     }
 
     /// @notice Total stored plus pending fee for `asset` assuming constant `balance` since last update.
     function pending(address asset, uint256 balance) external view returns (uint256) {
-        if (!isAsset[asset]) revert UnknownAsset();
-        return _saturatingAdd(_accrued[asset], _pending(asset, balance));
+        AssetLedger storage entry = _ledger[asset];
+        if (!entry.active) revert UnknownAsset();
+        return _saturatingAdd(entry.accrued, _pendingFrom(entry.lastAccrued, balance));
     }
 
     /// @notice Previously accrued (unsettled) fee stored for `asset`.
     function accruedOf(address asset) external view returns (uint256) {
-        return _accrued[asset];
+        return _ledger[asset].accrued;
     }
 
     /// @notice Timestamp of the most recent accrual for `asset`.
     function lastAccruedAt(address asset) external view returns (uint64) {
-        return _lastAccrued[asset];
+        return _ledger[asset].lastAccrued;
     }
 
-    function _accrue(address asset, uint256 balance) private returns (uint256 total) {
-        uint256 added = _pending(asset, balance);
-        _lastAccrued[asset] = uint64(block.timestamp);
-        total = _saturatingAdd(_accrued[asset], added);
-        _accrued[asset] = total;
-        if (added > 0) emit Accrued(asset, added, total);
+    function _accrue(address asset, AssetLedger storage entry, uint256 balance) private {
+        uint256 last = entry.lastAccrued;
+        uint256 added = _pendingFrom(last, balance);
+        if (block.timestamp > last) {
+            entry.lastAccrued = uint64(block.timestamp);
+        }
+        if (added > 0) {
+            uint256 total = _saturatingAdd(entry.accrued, added);
+            entry.accrued = total;
+            emit Accrued(asset, added, total);
+        }
     }
 
-    function _pending(address asset, uint256 balance) private view returns (uint256) {
+    function _pendingFrom(uint256 last, uint256 balance) private view returns (uint256) {
         if (feeRateBps == 0 || balance == 0) return 0;
-        uint256 last = _lastAccrued[asset];
         if (block.timestamp <= last) return 0;
         uint256 elapsed = block.timestamp - last;
         uint256 scale = feeRateBps;
