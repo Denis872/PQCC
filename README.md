@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, e2e | ~96% | weeks 1–7 and Arbitrum One fork tests complete; browser vault UI (`5.4`) and air-gapped QR (`6.4`) remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~60% | about 33 of 57 Phase 0 tasks closed and 3 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, UI, e2e | ~98% | weeks 1–7, Arbitrum One fork tests, and Vault console UI (`5.4`) complete; air-gapped QR (`6.4`) remains |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~61% | about 34 of 57 Phase 0 tasks closed and 3 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -54,8 +54,11 @@ internal estimate, not a certified metric:
   cover the contracts.
 - **Factory.** CREATE2 deployment with pinned verifier addresses and a shared
   configuration struct.
-- **Signer.** Rust/WASM signer core, ABI smoke test, and the same E2E run with
-  both the CLI signer and the browser module.
+- **Wallet & Vault UI.** Rust/WASM signer core (`pq_zeroize`), ABI smoke test,
+  e2e execution through both CLI and WASM, and zero-build browser Vault console
+  ([site/vault.html](site/vault.html)) with deposits, `PqPolicy` limits, `requestDigest`/quorum
+  ML-DSA signing, JSON bundle collection, guardian cancel/recovery, fee claim,
+  Safe ERC-1271 (`0x1626ba7e`/`0x20c13b0b`), and Local WASM Sandbox + Arbitrum RPC modes.
 - **E2E.** The devnode scenario uses the real Stylus verifier and real ML-DSA
   signatures, prepares the node the way the deploy workflow does, and runs the
   CLI and WASM signers. [Run #19](https://github.com/Denis872/PQCC/actions/runs/47695861637)
@@ -68,8 +71,7 @@ internal estimate, not a certified metric:
 ### Still open
 
 - **Verifier:** Sepolia deployment and formal remeasurement when Stylus activations return.
-- **Wallet/UI:** the browser page for deposits, requests and quorum collection,
-  and the air-gapped QR flow.
+- **QR exchange:** the air-gapped QR measurement/prototype (`6.4`).
 - **Security:** [internal security review](docs/reports/security-review.md)
   (0 Critical; all 10 findings from v1 closed or mitigated in `7.5`),
   [threat model v3](docs/threat-model.md) and [gas optimisation (`7.3`)](docs/reports/gas-optimization.md)
@@ -96,11 +98,11 @@ without three LOIs.
 |---|---|---|
 | `contracts/` | Solidity: vault, factory, policy, fee, recovery, ERC-1271 | core contracts, 1M-call invariants & Arbitrum fork tests, 105 tests |
 | `verifier/` | ML-DSA core, three Stylus crates (44/65/87), fuzz & liboqs diff harnesses | working on devnode and diff CI; Sepolia blocked |
-| `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; browser vault UI and QR pending |
+| `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; vault UI integrated in `site/vault.html`, QR (`6.4`) pending |
 | `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |
 | `ops/` | deployment, monitoring, runbooks, repository setup | CI and deploy workflow exist; monitoring/runbooks empty |
 | `docs/` | specifications, analysis, decisions and reports (Russian) | maintained |
-| `site/` | static landing page prototype, no build step | working |
+| `site/` | static landing page and Vault console (`vault.html`), no build step | working |
 | `build_parts/` | Python scripts that rebuild the decision register | working |
 
 ## Documents

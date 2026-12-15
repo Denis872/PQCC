@@ -20,13 +20,13 @@
   отчёт внутреннего security-ревью ([security-review.md](docs/reports/security-review.md): 0 Critical, все `F-01`..`F-10` закрыты/смягчены в `7.5`),
   отчёт оптимизации газа ([gas-optimization.md](docs/reports/gas-optimization.md): −20.27% к медиане `request + execute` в `7.3`)
   и утверждённая [модель угроз v3](docs/threat-model.md).
-- **Оценка:** v1 engineering — около **96%**, Phase 0 / Gate 0 — около **60%**,
+- **Оценка:** v1 engineering — около **98%**, Phase 0 / Gate 0 — около **61%**,
   публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
   [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
 - **Главный блокер:** не код, а **два аудита**, **три LOI**
   и заблокированный Sepolia-деплой (пауза Stylus-активаций).
-- **Следующие шаги по коду:** UI кошелька (`5.4`) и air-gapped QR (`6.4`);
-  по треку фриза и аудитов — `8.1`..`8.4`.
+- **Следующие шаги по коду:** air-gapped QR (`6.4`);
+  по треку фриза, аудитов и ops — `8.1`..`8.4` и `9.2`..`9.3`.
 
 ## 1. Границы, которые нельзя нарушать
 
@@ -53,7 +53,7 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 |---|---|---|
 | Верификатор | ML-DSA-44/65/87 на общем Rust-ядре, три Stylus-крейта, KAT/ACVP, fuzz/mutation (`core/tests/fuzz.rs`), изолированные `fuzz/` и `diff-liboqs/` (прогон `diff-liboqs.yml` на Linux CI зелёный), размер 15 763 / 16 282 / 16 428 Б, газ 373 571 / 559 011 / 856 210 на devnode | Sepolia-деплой и формальный перезамер |
 | Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, авторизованный вывод 2/3, timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps, recovery, ERC-1271 (`0x1626ba7e` + Safe `0x20c13b0b`), инварианты (1M вызовов в `deep`), оптимизация газа `7.3`, **Arbitrum One fork-тесты** (USDC/ARB/Safe v1.4.1/blacklist), `contracts/.gas-snapshot` (98 тестов) | — (ядро + fork готовы) |
-| Кошелёк | Rust/WASM-ядро подписанта (`pq_zeroize`, zero clippy warnings), ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM | браузерная страница vault, QR, сбор подписей |
+| Кошелёк и UI | Rust/WASM-ядро подписанта (`pq_zeroize`, zero clippy warnings), ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM; браузерная консоль vault [site/vault.html](site/vault.html) (`5.4`: депозиты, очередь заявок, сбор ML-DSA-кворума в WASM/JSON-бандлах, recovery/veto, Safe ERC-1271, Sandbox + Arbitrum RPC) | air-gapped QR (`6.4`) |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи (`devnode.sh` обновлён под `requestDigest` для `F-01`) | исполнение после timelock на цепи (Nitro не умеет двигать время) |
 | CI | `pr.yml` (+ gas snapshot gate `+5%` и `wallet` fmt/clippy), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `fork.yml` (ночной Arbitrum One форк), `deploy-sepolia.yml`, `diff-liboqs.yml`; `cargo-stylus` и `liboqs 0.15.0` кэшируются | freeze/SBOM, мониторинг |
 | Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `gas-optimization` (`7.3`) | audit package |
@@ -135,9 +135,8 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 - `verifier/fuzz` — изолированный workspace для `cargo-fuzz` (`libFuzzer`: `verify_arbitrary`, `verify_exact_lengths`).
 - `verifier/diff-liboqs` — изолированный workspace + C-shim для дифференциального сравнения `pqcc_ml_dsa` и `liboqs 0.15.0` (`≥10⁶` входов в Linux CI `.github/workflows/diff-liboqs.yml`).
 - `wallet/src` — WASM-подписант; `wallet/sign.mjs` — Node-обёртка для e2e;
-  `wallet/demo` — только подпись/проверка digest. **Браузерной страницы vault,
-  депозита, заявок и QR ещё нет**; это подтверждает [wallet/README.md](wallet/README.md).
-- `site/` — статический лендинг, не UI приложения.
+  `wallet/demo` — минимальная демо-страница подписи/проверки.
+- `site/` — статический лендинг (`site/index.html`) и интегрированная консоль хранилища (`site/vault.html`, `5.4`: zero-build ES-модули, `site/wasm/pqcc_wallet.wasm`, Sandbox-симулятор + Live JSON-RPC / EIP-1193, тест `site/tests/verify.mjs`). **Air-gapped QR (`6.4`) пока не реализован.**
 
 ### 3.3 E2E
 
@@ -159,13 +158,12 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 
 ### 4.1 До аудита (P0)
 
-Неделя 7 (`7.1`..`7.5`) и Arbitrum One fork-тесты (`contracts/test/fork/`) закрыты; следующий рубеж — UI/QR (`4.2`), заморозка `8.1` и аудит-пакет `8.2`.
+Неделя 7 (`7.1`..`7.5`), Arbitrum One fork-тесты (`contracts/test/fork/`) и UI кошелька (`5.4`) закрыты; следующий рубеж — air-gapped QR (`6.4`), заморозка `8.1` и аудит-пакет `8.2`.
 
 ### 4.2 Продукт (P1)
 
 | # | Задача | DoD и подсказки |
 |---|---|---|
-| 5.4 | **UI кошелька** | Депозит, список заявок, сбор подписей; демо на Sepolia. Сейчас есть только лендинг и demo подписи/проверки. |
 | 6.4 | **Air-gapped QR** | Измерить число кадров и время для ML-DSA-44 и 87; QR-обмен ещё не реализован. Если неудобно — зафиксировать fallback на съёмный носитель. |
 
 ### 4.3 Gate 0, аудит и запуск
@@ -326,19 +324,19 @@ docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
 (Stylus-верификатор ML-DSA, Solidity-vault). Цель и границы — в GOAL.md:
 никакого токена, кастоди, owner/pause/proxy, обещаний доходности.
 
-Состояние на 15.12.2026: Phase 0 в работе (~60% по задачам, v1 engineering ~96%);
+Состояние на 15.12.2026: Phase 0 в работе (~61% по задачам, v1 engineering ~98%);
 верификаторы (ACVP, fuzz и 10⁶ diff против liboqs), vault, policy, PqFee (0–25 bps),
 recovery, ERC-1271 (+ Safe 0x20c13b0b), инварианты (1M вызовов в deep), Arbitrum One
 fork-тесты (USDC/blacklist/ARB/Safe v1.4.1 + fork.yml), gas snapshot gate (+5% в pr.yml),
 внутреннее ревью 7.1 + фиксы 7.5 + оптимизация газа 7.3, threat model v3,
-WASM-подписант (pq_zeroize, 0 warnings) и e2e на Nitro готовы;
+WASM-подписант (pq_zeroize, 0 warnings), браузерная консоль vault (5.4, site/vault.html) и e2e на Nitro готовы;
 105 Foundry-тестов (98 в .gas-snapshot, 1 deep invariant, 6 fork); Gate 0 открыт (3/6),
 аудиты 0/2, LOI 0/3, Sepolia заблокирован.
 
 Следующие шаги по приоритету:
-1) 5.4 UI кошелька и 6.4 air-gapped QR;
+1) 6.4 air-gapped QR (измерение кадров/скорости для 44 и 87 + прототип/fallback);
 2) подготовка заморозки v1.0.0-rc1 (8.1), пакета аудита (8.2) и мониторинга/runbooks (9.2–9.3).
-Параллельно 5.4 UI и 6.4 QR; тариф/получатель для PqFee (W-06) выбираются до запуска.
+Тариф/получатель для PqFee (W-06) выбираются до запуска.
 Не начинай Phase 2 до Gate 1.
 
 Решения фиксируй в реестре и ADR; на каждую находку/фикс — тест.

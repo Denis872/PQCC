@@ -14,9 +14,17 @@ Then open `http://127.0.0.1:4173/`.
 
 ```text
 site/
-  index.html              markup and content
-  css/styles.css          visual system
-  js/main.js              animations, menu, accordions, form
+  index.html              landing page markup and content
+  vault.html              integrated Vault console (deposits, requests, quorum signing, recovery, ERC-1271)
+  css/styles.css          shared design tokens and landing layout
+  css/vault.css           vault console styles extending styles.css
+  js/main.js              landing animations, menu, accordions, form
+  js/eth.js               zero-dependency Keccak-256, ABI codec, and PqVault digest helpers
+  js/wasm-signer.js       volatile-seed ML-DSA WASM wrapper (pq_zeroize after every call) and quorum JSON bundles
+  js/rpc.js               dual EVM JSON-RPC / EIP-1193 client and local WASM sandbox simulator
+  js/vault-app.js         vault console controller
+  wasm/pqcc_wallet.wasm   compiled FIPS 204 ML-DSA signer module shared with verifier/core
+  tests/verify.mjs        Node verification suite (`node site/tests/verify.mjs`)
   images/                 source photography supplied by the client
   assets/
     pqcc-hero.webp        supplied hero reference, optimised
@@ -32,11 +40,11 @@ site/
 
 ## What works
 
-- responsive from 360 to 1920+ px;
-- reveal animations, parallax, ticker, hover states;
-- mobile menu with scroll lock;
-- product and FAQ accordions;
-- demo early-access form with validation (nothing is sent);
+- `index.html`: responsive from 360 to 1920+ px, reveal animations, parallax, ticker, hover states, mobile menu with scroll lock, product/FAQ accordions, demo early-access form with validation, and navigation to `vault.html`;
+- `vault.html`: zero-build interactive Vault console matching the landing design system, with:
+  - local `ML-DSA-44/65/87` key derivation and deterministic digest signing via `pqcc_wallet.wasm` (`pq_zeroize()` enforced, no seed storage or console logging);
+  - dual backend: Local WASM Sandbox Simulator (real ML-DSA cryptography, 48h/7d timelock clock jumps) and Live JSON-RPC + EIP-1193 (`window.ethereum`) EOA gas payer for Arbitrum One / Arbitrum Sepolia / Nitro devnode;
+  - deposits (`ETH` and allowlisted `ERC-20`), `PqPolicy` tx/24h/30d tracking, withdrawal requests with pre-sign anti-phishing verification (`requestDigest`), portable `pqcc/quorum-bundle/v1` multi-signer JSON collection, guardian cancellation/expiry, 7-day guardian recovery & owner veto, fee claim (`PqFee`), and Safe/ERC-1271 (`0x1626ba7e` / `0x20c13b0b`) verification;
 - `prefers-reduced-motion` disables animation.
 
 ## Replacing a placeholder

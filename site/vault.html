@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#1a1d18">
+  <title>PQCC — Vault Console</title>
+  <meta name="description" content="Non-custodial post-quantum vault interface: deposit assets, inspect policy limits, sign ML-DSA withdrawal digests in WASM, and assemble multi-signer quorums.">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="stylesheet" href="css/vault.css">
+</head>
+<body class="vault-body">
+  <a class="skip-link" href="#main">Skip to vault console</a>
+
+  <header class="site-header" data-header>
+    <div class="site-header__inner">
+      <a class="brand" href="index.html#top" aria-label="PQCC — landing page">
+        <img class="brand__mark" src="assets/icon.svg" alt="" width="28" height="28">
+        <span class="brand__word">PQCC</span>
+      </a>
+
+      <nav class="desktop-nav" aria-label="Vault navigation">
+        <a href="#overview">Overview</a>
+        <a href="#signer">ML-DSA Signer</a>
+        <a href="#operations">Operations</a>
+        <a href="#boundaries">Boundaries</a>
+        <a href="index.html">Overview site ↗</a>
+      </nav>
+
+      <div class="vault-header-actions">
+        <span class="mode-chip mode-chip--sim" data-mode-chip>Sandbox · Sim</span>
+        <button class="button button--small button--outline header-cta" type="button" id="connect-eoa-btn">
+          <span id="eoa-btn-label">Connect EOA</span>
+          <span class="button__arrow" aria-hidden="true">↗</span>
+        </button>
+      </div>
+
+      <button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu" data-menu-toggle>
+        <span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <div class="mobile-menu" id="mobile-menu" aria-hidden="true" data-mobile-menu>
+    <div class="mobile-menu__top">
+      <span class="micro-label">PQCC / VAULT CONSOLE</span>
+      <button class="mobile-menu__close" type="button" aria-label="Close menu" data-menu-close>Close</button>
+    </div>
+    <nav class="mobile-menu__nav" aria-label="Mobile navigation">
+      <a href="#overview"><span>01</span>Overview</a>
+      <a href="#signer"><span>02</span>ML-DSA Signer</a>
+      <a href="#operations"><span>03</span>Operations</a>
+      <a href="#boundaries"><span>04</span>Boundaries</a>
+      <a href="index.html"><span>05</span>Main site</a>
+    </nav>
+    <div class="mobile-menu__bottom">
+      <p>ML-DSA keys stay inside<br>this browser tab.</p>
+      <span class="micro-label">Arbitrum · FIPS 204</span>
+    </div>
+  </div>
+
+  <main id="main">
+    <!-- CONSOLE HERO / CONNECTION -->
+    <section class="vault-hero" id="top" data-theme="dark">
+      <div class="vault-hero__glow" aria-hidden="true"></div>
+      <div class="container vault-hero__inner">
+        <div>
+          <p class="eyebrow eyebrow--light">
+            <span class="eyebrow__dot"></span>
+            PQCC / Client-side Vault Console
+          </p>
+          <h1 class="display vault-hero__title">
+            Vault custody,<br>governed by <em>signatures.</em>
+          </h1>
+          <p class="vault-hero__lead">
+            Inspect vault balances and policy windows, derive ML-DSA keys in local WebAssembly,
+            collect M-of-N withdrawal signatures across offline or co-signer files, and settle
+            on Arbitrum through an immutable Stylus verifier.
+          </p>
+
+          <div class="finality-bar">
+            <div class="finality-item">
+              <span>L2 Confirmation</span>
+              <strong id="finality-l2">~0.25s Sequencer</strong>
+              <small>Soft Arbitrum finality (not yet L1-settled)</small>
+            </div>
+            <div class="finality-item">
+              <span>L1 Ethereum Finality</span>
+              <strong id="finality-l1">~13m 48s</strong>
+              <small>Beacon finality horizon before deep reorg immunity</small>
+            </div>
+            <div class="finality-item">
+              <span>EOA Role Boundary</span>
+              <strong id="eoa-role-summary">Gas Payer Only</strong>
+              <small>EOAs broadcast calldata and cannot authorize movement</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="connect-panel">
+          <div class="connect-panel__head">
+            <span class="micro-label">Target Network &amp; Vault</span>
+            <span class="badge badge--warn" id="net-status-badge">SIMULATION</span>
+          </div>
+
+          <div class="connect-panel__grid">
+            <label class="field">
+              <span class="field__label">Environment</span>
+              <select class="select" id="network-preset">
+                <option value="sandbox">Local Sandbox (WASM Sim)</option>
+                <option value="nitro-devnode">Nitro Devnode (localhost:8547)</option>
+                <option value="arbitrum-sepolia">Arbitrum Sepolia (421614)</option>
+                <option value="arbitrum-one">Arbitrum One (42161)</option>
+                <option value="custom">Custom EVM JSON-RPC</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span class="field__label">Preset Vault</span>
+              <select class="select" id="vault-preset"></select>
+            </label>
+
+            <label class="field connect-panel__full" id="rpc-field" hidden>
+              <span class="field__label">
+                <span>JSON-RPC URL</span>
+                <span id="net-chain-readout">Chain 412346</span>
+              </span>
+              <input class="input input--mono" id="rpc-url" type="url" placeholder="http://localhost:8547" spellcheck="false" autocomplete="off">
+            </label>
+
+            <label class="field connect-panel__full">
+              <span class="field__label">
+                <span>PqVault Contract Address</span>
+                <span id="block-readout">Block —</span>
+              </span>
+              <div class="input-row">
+                <input class="input input--mono" id="vault-address" type="text" placeholder="0x..." spellcheck="false" autocomplete="off">
+                <button class="button button--sand button--square" type="button" id="load-vault-btn">
+                  <span>Load</span>
+                </button>
+              </div>
+            </label>
+          </div>
+
+          <div class="connect-panel__footer">
+            <p class="eoa-note" id="eoa-status-text">
+              EOA wallet: <strong>Not connected</strong> (Sandbox simulates state without MetaMask).
+            </p>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="chip-btn" type="button" id="connect-eoa-inline-btn">Connect EOA</button>
+              <button class="chip-btn" type="button" id="refresh-state-btn">Refresh state</button>
+            </div>
+          </div>
+
+          <details class="drawer" id="factory-drawer">
+            <summary>Deploy Vault Calldata Builder (PqVaultFactory.createVault)</summary>
+            <div class="connect-panel__grid" style="margin-top: 14px;">
+              <label class="field">
+                <span class="field__label">Factory Address</span>
+                <input class="input input--mono" id="factory-addr" placeholder="0x..." spellcheck="false">
+              </label>
+              <label class="field">
+                <span class="field__label">ML-DSA Parameter Set</span>
+                <select class="select" id="factory-param">
+                  <option value="44">44 (ML-DSA-44)</option>
+                  <option value="65">65 (ML-DSA-65)</option>
+                  <option value="87">87 (ML-DSA-87)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field__label">CREATE2 Salt (bytes32)</span>
+                <input class="input input--mono" id="factory-salt" value="0x0000000000000000000000000000000000000000000000000000000000000001" spellcheck="false">
+              </label>
+              <label class="field">
+                <span class="field__label">Thresholds (Signer / Guardian)</span>
+                <div class="input-row">
+                  <input class="input input--mono" id="factory-threshold" type="number" min="1" value="2" aria-label="Signer threshold">
+                  <input class="input input--mono" id="factory-guardian-threshold" type="number" min="1" value="2" aria-label="Guardian threshold">
+                </div>
+              </label>
+              <label class="field connect-panel__full">
+                <span class="field__label">Signer pkHashes (comma or newline separated bytes32)</span>
+                <textarea class="textarea textarea--mono" id="factory-signers" rows="2" spellcheck="false"></textarea>
+              </label>
+              <label class="field connect-panel__full">
+                <span class="field__label">Guardian pkHashes (comma or newline separated bytes32)</span>
+                <textarea class="textarea textarea--mono" id="factory-guardians" rows="2" spellcheck="false"></textarea>
+              </label>
+              <label class="field">
+                <span class="field__label">ETH Large / Tx / Daily / Monthly (ETH)</span>
+                <input class="input input--mono" id="factory-eth-limits" value="2, 5, 12, 30" spellcheck="false">
+              </label>
+              <label class="field">
+                <span class="field__label">Fee Bps (0–25) &amp; Recipient</span>
+                <div class="input-row">
+                  <input class="input input--mono" id="factory-fee-bps" type="number" min="0" max="25" value="10" style="max-width: 82px;">
+                  <input class="input input--mono" id="factory-fee-recipient" value="0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266" spellcheck="false">
+                </div>
+              </label>
+              <div class="connect-panel__full signer-actions">
+                <button class="button button--outline button--square" type="button" id="factory-build-btn"><span>Build / Submit createVault</span></button>
+              </div>
+              <pre class="code-box connect-panel__full" id="factory-output" hidden></pre>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- SANDBOX SIMULATION CLOCK STRIP -->
+    <div class="sandbox-strip" id="sandbox-strip">
+      <div class="container sandbox-strip__inner">
+        <div class="sandbox-strip__info">
+          <span class="badge badge--warn">SIMULATION MODE — REAL WASM ML-DSA, LOCAL EVM STATE</span>
+          <span>Chain time: <strong id="sim-clock">—</strong></span>
+        </div>
+        <div class="sandbox-strip__controls">
+          <button class="chip-btn" type="button" data-sim-jump="3600">+1 hour</button>
+          <button class="chip-btn" type="button" data-sim-jump="172800">+48h (Clear Timelock)</button>
+          <button class="chip-btn" type="button" data-sim-jump="604800">+7d (Clear Recovery)</button>
+          <button class="chip-btn" type="button" id="sim-reset-btn">Reset Sandbox</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- OVERVIEW: ASSETS, POLICY, KEY LEDGER -->
+    <section class="section vault-section" id="overview">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-index">01</span>
+          <span class="section-label">Vault State &amp; Policy</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side" id="overview-chain-note">Arbitrum · 1:1 Balance Ledger</span>
+        </div>
+
+        <div class="alert-banner" id="global-alert" role="status" aria-live="polite" hidden></div>
+
+        <div class="vault-stats" id="vault-stats">
+          <div class="vault-stat">
+            <span class="vault-stat__label">Verifier Set</span>
+            <strong class="vault-stat__val" id="stat-param">ML-DSA-44</strong>
+            <span class="vault-stat__meta" id="stat-verifier">—</span>
+          </div>
+          <div class="vault-stat">
+            <span class="vault-stat__label">Withdrawal Quorum</span>
+            <strong class="vault-stat__val" id="stat-quorum">2 / 3</strong>
+            <span class="vault-stat__meta" id="stat-guardians">Guardians 2 / 3 · 48h timelock</span>
+          </div>
+          <div class="vault-stat">
+            <span class="vault-stat__label">Queue Status</span>
+            <strong class="vault-stat__val" id="stat-requests">0</strong>
+            <span class="vault-stat__meta" id="stat-requests-meta">—</span>
+          </div>
+          <div class="vault-stat">
+            <span class="vault-stat__label">Custody Fee Rate</span>
+            <strong class="vault-stat__val" id="stat-fee">0.10%</strong>
+            <span class="vault-stat__meta" id="stat-fee-recipient">Pro-rata · max 25 bps</span>
+          </div>
+        </div>
+
+        <div class="overview-grid">
+          <div class="panel-card">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Allowlisted Assets &amp; PqPolicy Limits</span>
+                <h2 class="panel-card__title">Balances &amp; rolling spend windows</h2>
+              </div>
+              <span class="badge badge--neutral">No Shares · 1:1</span>
+            </div>
+
+            <div class="asset-list" id="assets-list"></div>
+
+            <div class="input-row" style="margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line);">
+              <input class="input input--mono" id="custom-token-input" placeholder="Probe ERC-20 token address (0x...)" spellcheck="false" autocomplete="off">
+              <button class="button button--outline-dark button--square" type="button" id="add-token-btn">
+                <span>Check asset</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Immutable &amp; Active Quorum Keys</span>
+                <h2 class="panel-card__title">Signers &amp; Guardians</h2>
+              </div>
+              <span class="badge badge--neutral" id="recovery-count-badge">0 recoveries</span>
+            </div>
+
+            <div class="key-ledger" id="key-ledger"></div>
+
+            <dl class="kv-list" id="module-addresses"></dl>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOCAL ML-DSA WASM SIGNER -->
+    <section class="section section--dark vault-section signer-section" id="signer" data-theme="dark">
+      <div class="container">
+        <div class="section-head section-head--dark">
+          <span class="section-index">02</span>
+          <span class="section-label">Client-side ML-DSA Signer</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">FIPS 204 · Same Core as Stylus</span>
+        </div>
+
+        <div class="signer-grid">
+          <div class="panel-card">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Volatile Seed Memory</span>
+                <h2 class="panel-card__title">Local key derivation</h2>
+              </div>
+              <span class="badge badge--ok" id="wasm-status">Loading WASM…</span>
+            </div>
+
+            <div class="connect-panel__grid">
+              <label class="field">
+                <span class="field__label">Parameter Set</span>
+                <select class="select" id="signer-param">
+                  <option value="44">ML-DSA-44 (1,312 B pk / 2,420 B sig)</option>
+                  <option value="65">ML-DSA-65 (1,952 B pk / 3,309 B sig)</option>
+                  <option value="87">ML-DSA-87 (2,592 B pk / 4,627 B sig)</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field__label">Load Custom WASM (Optional)</span>
+                <input class="input input--mono" id="wasm-file-input" type="file" accept=".wasm" style="padding: 9px 12px;">
+              </label>
+
+              <label class="field connect-panel__full">
+                <span class="field__label">
+                  <span>32-byte Seed (Hex — Volatile Tab Memory Only)</span>
+                  <span>Never stored or logged</span>
+                </span>
+                <div class="input-row">
+                  <input class="input input--mono" id="signer-seed" type="password" placeholder="0x... (64 hex chars)" spellcheck="false" autocomplete="off">
+                  <button class="chip-btn" type="button" id="toggle-seed-vis-btn">Show</button>
+                </div>
+              </label>
+            </div>
+
+            <div class="signer-actions">
+              <button class="button button--sand button--square" type="button" id="random-seed-btn">
+                <span>Generate Seed</span>
+              </button>
+              <button class="button button--outline button--square" type="button" id="clear-seed-btn">
+                <span>Wipe Seed &amp; pq_zeroize()</span>
+              </button>
+            </div>
+
+            <div class="sandbox-keys-bar" id="sandbox-identities" hidden>
+              <span class="badge badge--warn" style="width: 100%; justify-content: center;">TEST SEEDS — SANDBOX / DEVNODE DEMO ONLY — NEVER USE IN PRODUCTION</span>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-card__head">
+              <div>
+                <span class="micro-label">Derived Verification Identity</span>
+                <h2 class="panel-card__title">On-chain key hash</h2>
+              </div>
+              <span class="badge badge--neutral" id="derived-match-badge">No seed loaded</span>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 14px; margin-top: 16px;">
+              <div class="field">
+                <span class="field__label">pk_hash = keccak256(publicKey)</span>
+                <div class="code-box" id="derived-pk-hash">—</div>
+              </div>
+
+              <div class="field">
+                <span class="field__label">
+                  <span>ML-DSA Public Key</span>
+                  <span id="derived-spec">—</span>
+                </span>
+                <div class="code-box" id="derived-pk-preview" style="max-height: 112px; overflow: auto;">—</div>
+              </div>
+
+              <div class="field">
+                <span class="field__label">WASM Module Integrity (SHA-256)</span>
+                <div class="code-box" id="wasm-sha256">—</div>
+              </div>
+
+              <div class="signer-actions">
+                <button class="chip-btn" type="button" id="copy-pkhash-btn">Copy pkHash</button>
+                <button class="chip-btn" type="button" id="copy-pk-btn">Copy Public Key JSON</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAIN OPERATIONS WORKSPACE -->
+    <section class="section vault-section vault-workspace" id="operations">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-index">03</span>
+          <span class="section-label">Vault Operations</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">Zero Owner · Zero Override</span>
+        </div>
+
+        <div class="tabs" role="tablist" aria-label="Vault action views">
+          <button class="tab-btn is-active" type="button" role="tab" aria-selected="true" data-tab="queue">
+            Requests &amp; Quorum Signatures
+          </button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="new-request">
+            New Withdrawal Request
+          </button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="deposit">
+            Deposit &amp; Custody Fees
+          </button>
+          <button class="tab-btn" type="button" role="tab" aria-selected="false" data-tab="recovery">
+            Recovery &amp; Safe ERC-1271
+          </button>
+        </div>
+
+        <!-- TAB 1: REQUESTS QUEUE & QUORUM COLLECTOR -->
+        <div class="tab-panel" id="tab-queue" role="tabpanel">
+          <div class="queue-grid">
+            <div class="panel-card">
+              <div class="panel-card__head">
+                <div>
+                  <span class="micro-label">On-chain Withdrawal Ledger</span>
+                  <h2 class="panel-card__title">Requests</h2>
+                </div>
+                <div class="queue-filters" id="queue-filters">
+                  <button class="chip-btn is-active" type="button" data-filter="all">All</button>
+                  <button class="chip-btn" type="button" data-filter="active">Open</button>
+                  <button class="chip-btn" type="button" data-filter="closed">Closed</button>
+                </div>
+              </div>
+              <div class="request-list" id="requests-list"></div>
+            </div>
+
+            <div class="panel-card" id="request-inspector">
+              <div class="empty-state">Select a withdrawal request from the queue to inspect digests and collect quorum signatures.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: NEW WITHDRAWAL REQUEST -->
+        <div class="tab-panel" id="tab-new-request" role="tabpanel" hidden>
+          <div class="two-col">
+            <div class="panel-card">
+              <div class="panel-card__head">
+                <div>
+                  <span class="micro-label">Single Signer Authorization · PQCC/v1/request</span>
+                  <h2 class="panel-card__title">Initiate withdrawal</h2>
+                </div>
+                <span class="badge badge--neutral" id="req-next-id">Next ID #0</span>
+              </div>
+
+              <div class="form-grid" style="margin-top: 18px;">
+                <label class="field">
+                  <span class="field__label">Asset</span>
+                  <select class="select" id="req-asset"></select>
+                </label>
+
+                <label class="field">
+                  <span class="field__label">
+                    <span>Amount</span>
+                    <button class="chip-btn" type="button" id="req-max-btn">Max policy</button>
+                  </span>
+                  <input class="input input--mono" id="req-amount" type="text" placeholder="0.0" spellcheck="false" autocomplete="off">
+                </label>
+
+                <label class="field form-grid__full">
+                  <span class="field__label">Destination Recipient Address (to)</span>
+                  <input class="input input--mono" id="req-to" type="text" placeholder="0x... (never 0x0 or Vault)" spellcheck="false" autocomplete="off">
+                </label>
+
+                <div class="field form-grid__full">
+                  <span class="field__label">
+                    <span>Expiry Deadline (UNIX Timestamp)</span>
+                    <span id="req-deadline-human">—</span>
+                  </span>
+                  <div class="input-row">
+                    <input class="input input--mono" id="req-deadline" type="number" spellcheck="false">
+                    <button class="chip-btn" type="button" data-deadline-add="3600">+1h</button>
+                    <button class="chip-btn" type="button" data-deadline-add="86400">+24h</button>
+                    <button class="chip-btn" type="button" data-deadline-add="259200">+72h</button>
+                    <button class="chip-btn" type="button" data-deadline-add="604800">+7d</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="alert-banner" id="req-estimator" style="display: block; margin-top: 18px;"></div>
+
+              <div class="action-bar">
+                <button class="button button--sand button--square" type="button" id="req-sign-submit-btn">
+                  <span>Sign requestDigest &amp; Submit</span>
+                </button>
+                <button class="button button--outline-dark button--square" type="button" id="req-export-digest-btn">
+                  <span>Copy Offline Digest JSON</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-card__head">
+                <div>
+                  <span class="micro-label">Anti-Phishing Pre-Sign Verification</span>
+                  <h2 class="panel-card__title">Verify intent before signing</h2>
+                </div>
+                <span class="badge badge--warn">CHECK ADDRESS</span>
+              </div>
+
+              <div class="verify-box" id="req-verify-preview">
+                <div class="verify-box__title">
+                  <span>PQCC/v1/request · Single Current Signer</span>
+                  <span>Deterministic ML-DSA</span>
+                </div>
+                <dl class="verify-box__grid" id="req-verify-grid"></dl>
+              </div>
+
+              <div class="field" style="margin-top: 16px;">
+                <span class="field__label">Optional External Signer JSON (if not using local WASM seed above)</span>
+                <textarea class="textarea textarea--mono" id="req-external-sig" placeholder='Paste JSON from wallet/sign.mjs: {"param":44,"public_key":"0x...","signature":"0x..."}' spellcheck="false"></textarea>
+              </div>
+
+              <pre class="code-box" id="req-cli-box" hidden style="margin-top: 14px;"></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: DEPOSIT & CUSTODY FEES -->
+        <div class="tab-panel" id="tab-deposit" role="tabpanel" hidden>
+          <div class="two-col">
+            <div class="panel-card">
+              <div class="panel-card__head">
+                <div>
+                  <span class="micro-label">Native Asset Deposit</span>
+                  <h2 class="panel-card__title">Deposit ETH (1:1 Ledger)</h2>
+                </div>
+                <span class="badge badge--neutral">Payable</span>
+              </div>
+
+              <div class="field" style="margin-top: 18px;">
+                <span class="field__label">
+                  <span>ETH Amount</span>
+                  <span id="eoa-eth-avail">EOA balance: —</span>
+                </span>
+                <input class="input input--mono" id="dep-eth-amount" type="text" placeholder="1.0" spellcheck="false">
+              </div>
+
+              <div class="action-bar">
+                <button class="button button--sand button--square" type="button" id="dep-eth-btn">
+                  <span>Deposit ETH</span>
+                </button>
+              </div>
+
+              <hr style="border: 0; border-top: 1px solid var(--line); margin: 26px 0;">
+
+              <div class="panel-card__head" style="padding-top: 0; border-bottom: 0;">
+                <div>
+                  <span class="micro-label">Allowlisted ERC-20 Deposit</span>
+                  <h2 class="panel-card__title">Approve &amp; depositToken</h2>
+                </div>
+                <span class="badge badge--warn">Fee-on-transfer rejected</span>
+              </div>
+
+              <div class="form-grid" style="margin-top: 12px;">
+                <label class="field">
+                  <span class="field__label">Allowlisted Token</span>
+                  <select class="select" id="dep-token-select"></select>
+                </label>
+                <label class="field">
+                  <span class="field__label">
+                    <span>Token Amount</span>
+                    <span id="eoa-tok-avail">Allowance: —</span>
+                  </span>
+                  <input class="input input--mono" id="dep-token-amount" type="text" placeholder="1000" spellcheck="false">
+                </label>
+              </div>
+
+              <div class="action-bar">
+                <button class="button button--outline-dark button--square" type="button" id="approve-token-btn">
+                  <span>1. Approve Allowance</span>
+                </button>
+                <button class="button button--sand button--square" type="button" id="dep-token-btn">
+                  <span>2. Deposit Token</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-card__head">
+                <div>
+                  <span class="micro-label">PqFee Module · ADR-0009</span>
+                  <h2 class="panel-card__title">Accrued &amp; claimable custody fees</h2>
+                </div>
+                <span class="badge badge--neutral" id="fee-rate-badge">Max 25 bps</span>
+              </div>
+
+              <p style="margin-top: 14px; font-size: 13.5px; color: var(--muted); line-height: 1.6;">
+                Custody fees accrue pro-rata by balance and time, settle on withdrawal, and can never freeze user funds. Deferred transfers enter <code style="font-family: var(--mono);">claimableFee</code> and remain permissionlessly claimable by the immutable recipient.
+              </p>
+
+              <div class="asset-list" id="fee-panel-list" style="margin-top: 10px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 4: RECOVERY & SAFE ERC-1271 -->
+        <div class="tab-panel" id="tab-recovery" role="tabpanel" hidden>
+          <div class="two-col">
+            <div class="panel-card">
+              <div class="panel-card__head">
+                <div>
+                  <span class="micro-label">Guardian Rotation · 7-Day Veto Window</span>
+                  <h2 class="panel-card__title">Signer recovery</h2>
+                </div>
+                <span class="badge badge--warn">7d Timelock</span>
+              </div>
+
+              <p style="margin-top: 12px; font-size: 13px; color: var(--muted); line-height: 1.55;">
+                Guardians can propose a replacement signer set after quorum authorization, never steal funds directly. Any single active signer may veto before the 7-day timelock clears.
+              </p>
+
+              <div id="recovery-list" style="margin-top: 16px;"></div>
+
+              <hr style="border: 0; border-top: 1px solid var(--line); margin: 24px 0;">
+
+              <h3 class="panel-card__title" style="font-size: 1.2rem;">Initiate new guardian recovery</h3>
+              <div class="form-grid" style="margin-top: 12px;">
+                <label class="field form-grid__full">
+                  <span class="field__label">New Signer pkHashes (1 bytes32 per line)</span>
+                  <textarea class="textarea textarea--mono" id="rec-signers" rows="3" spellcheck="false" placeholder="0x..."></textarea>
+                </label>
+                <label class="field">
+                  <span class="field__label">New Signer Threshold</span>
+                  <input class="input input--mono" id="rec-threshold" type="number" min="1" value="2">
+                </label>
+                <div class="field">
+                  <span class="field__label">Computed recoveryDigest (ID #<span id="rec-next-id">0</span>)</span>
+                  <div class="code-box" id="rec-digest-preview">—</div>
+                </div>
+              </div>
+
+              <div class="action-bar">
+                <button class="chip-btn" type="button" id="rec-add-sig-btn">Sign recoveryDigest with WASM Guardian</button>
+                <button class="chip-btn" type="button" id="rec-clear-sigs-btn">Clear sigs</button>
+              </div>
+              <div class="quorum-sigs" id="rec-sigs-list"></div>
+              <div class="action-bar">
+                <button class="button button--sand button--square" type="button" id="rec-submit-btn">
+                  <span>Initiate Recovery (Guardian Quorum)</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="panel-card">
+              <div class="panel-card__head">
+                <div>
+                  <span class="micro-label">Safe v1.1–v1.4 &amp; EIP-1271 Adapter</span>
+                  <h2 class="panel-card__title">Quorum contract signatures</h2>
+                </div>
+                <span class="badge badge--ok">0x1626ba7e / 0x20c13b0b</span>
+              </div>
+
+              <p style="margin-top: 12px; font-size: 13px; color: var(--muted); line-height: 1.55;">
+                Authorize a Safe transaction hash (<code style="font-family: var(--mono);">bytes32</code>) or raw Safe message (<code style="font-family: var(--mono);">bytes</code>). Domain tag <code style="font-family: var(--mono);">PQCC/v1/erc1271</code> isolates Safe signatures so they can never replay as vault withdrawals.
+              </p>
+
+              <div class="form-grid" style="margin-top: 14px;">
+                <label class="field">
+                  <span class="field__label">Signature Mode</span>
+                  <select class="select" id="erc-mode">
+                    <option value="hash">EIP-1271 (bytes32 hash → 0x1626ba7e)</option>
+                    <option value="message">Safe v1.4.1 (raw message bytes → 0x20c13b0b)</option>
+                  </select>
+                </label>
+                <div class="field">
+                  <span class="field__label">Domain-Separated Digest</span>
+                  <div class="code-box" id="erc-digest-preview">—</div>
+                </div>
+                <label class="field form-grid__full">
+                  <span class="field__label">Safe Hash (bytes32) or Message Text</span>
+                  <input class="input input--mono" id="erc-input" value="0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" spellcheck="false">
+                </label>
+              </div>
+
+              <div class="action-bar">
+                <button class="chip-btn" type="button" id="erc-add-sig-btn">Sign erc1271Digest with Active Signer</button>
+                <button class="chip-btn" type="button" id="erc-clear-sigs-btn">Clear sigs</button>
+              </div>
+              <div class="quorum-sigs" id="erc-sigs-list"></div>
+
+              <div class="field" style="margin-top: 14px;">
+                <span class="field__label">Encoded Quorum Signature Blob abi.encode(bytes[], bytes[])</span>
+                <pre class="code-box" id="erc-blob" style="max-height: 110px; overflow: auto;">—</pre>
+              </div>
+
+              <div class="action-bar">
+                <button class="button button--ink button--square" type="button" id="erc-verify-btn">
+                  <span>Verify isValidSignature</span>
+                </button>
+                <button class="chip-btn" type="button" id="erc-copy-blob-btn">Copy Signature Blob</button>
+              </div>
+              <div class="alert-banner" id="erc-result" hidden></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PROTECTION BOUNDARIES -->
+    <section class="section section--dark security vault-section" id="boundaries" data-theme="dark">
+      <div class="container">
+        <div class="section-head section-head--dark">
+          <span class="section-index">04</span>
+          <span class="section-label">Protection Boundaries</span>
+          <span class="section-line" aria-hidden="true"></span>
+          <span class="section-side">Cryptographic Honesty</span>
+        </div>
+
+        <div class="boundaries" style="margin-top: 0;">
+          <div class="boundary">
+            <div class="boundary__head"><span class="boundary__icon">✓</span><h3>What this vault enforces</h3></div>
+            <ul>
+              <li>Post-quantum withdrawal authorization via FIPS 204 ML-DSA verified inside an immutable Stylus contract.</li>
+              <li>EIP-1193 EOAs only pay gas; compromised EOA keys cannot initiate, execute, or bypass signer quorums.</li>
+              <li>48-hour timelock on withdrawals above per-asset threshold; 7-day guardian recovery vetoed by 1 active signer.</li>
+              <li>Immutable <code style="font-family: var(--mono);">PqPolicy</code> per-tx, 24h, and 30d spend caps with automatic expiry budget recovery.</li>
+            </ul>
+          </div>
+          <div class="boundary boundary--muted">
+            <div class="boundary__head"><span class="boundary__icon">—</span><h3>What this vault does not cover</h3></div>
+            <ul>
+              <li>Classical ECDSA/KZG settlement on Ethereum L1 (~13m 48s finality), Arbitrum sequencer, or canonical bridge.</li>
+              <li>Issuer freeze controls on centralized ERC-20 tokens (e.g., USDC blacklist).</li>
+              <li>User operational key loss outside guardian recovery thresholds.</li>
+              <li>No owner, pause switch, proxy upgradeability, yield promise, or custody token exists anywhere.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="site-footer__top">
+        <a class="brand brand--footer" href="index.html#top" aria-label="PQCC — home">
+          <img class="brand__mark" src="assets/icon.svg" alt="" width="28" height="28">
+          <span class="brand__word">PQCC</span>
+        </a>
+        <p class="site-footer__line">Post-quantum authorization<br>for long-horizon treasuries.</p>
+        <div class="site-footer__cta">
+          <a class="text-link" href="index.html#access"><span>Design partner access</span><span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+
+      <div class="site-footer__legal">
+        <p>PQCC is non-custodial open-source software. All ML-DSA seed operations in this console stay in volatile browser/WASM memory and call <code style="font-family: var(--mono);">pq_zeroize()</code> immediately after derivation or signing. Post-quantum protection covers vault withdrawal authorization only, not Arbitrum sequencer or Ethereum L1 settlement.</p>
+        <div class="site-footer__meta"><span>© 2026 PQCC</span><span>No token. No yield. No custody.</span></div>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="js/vault-app.js"></script>
+</body>
+</html>

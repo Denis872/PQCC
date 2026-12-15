@@ -34,8 +34,10 @@ Stylus verifier runs — accepts the signature for all three parameter sets, rej
 another context and under another digest, and that signing is deterministic. The wasm build
 is ~207 KB and is compiled in CI on every push.
 
-Still missing: the browser page itself, the QR exchange, and a demo that submits a request
-end to end. The QR frame budget is measured at week 6.
+Still missing: the air-gapped QR exchange (measured at week 6). The browser vault
+console (`deposit`, withdrawal request queue, `PqPolicy` checks, M-of-N ML-DSA
+quorum bundle export/import, guardian recovery, and ERC-1271 Safe signing) now lives
+at [site/vault.html](../site/vault.html).
 
 ## Demo
 

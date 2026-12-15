@@ -89,6 +89,9 @@ jobs:
       - name: Text encoding
         run: python ops/ci/check_encoding.py
 
+      - name: Vault UI and WASM module tests
+        run: node site/tests/verify.mjs
+
   rust:
     name: rust
     needs: [detect, repo]
