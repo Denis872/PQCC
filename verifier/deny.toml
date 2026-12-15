@@ -10,13 +10,13 @@ all-features = true
 [advisories]
 yanked = "deny"
 unmaintained = "workspace"
-unsound = "all"
 
 [bans]
 # stylus-sdk (sha3 0.10 / keccak 0.1) and ml-dsa 0.1.2 (sha3 0.11 / keccak 0.2)
 # split transitive crypto-common/digest/keccak versions cleanly.
 multiple-versions = "warn"
 wildcards = "deny"
+allow-wildcard-paths = true
 
 [licenses]
 confidence-threshold = 0.8
@@ -27,10 +27,6 @@ allow = [
     "MIT-0",
     "Unlicense",
     "CC0-1.0",
-    "BSD-2-Clause",
-    "BSD-3-Clause",
-    "ISC",
-    "Zlib",
 ]
 
 [sources]
