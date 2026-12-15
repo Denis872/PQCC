@@ -1,0 +1,186 @@
+name: freeze
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Version label embedded in SBOM and release manifest"
+        required: false
+        default: "v1.0.0-rc1"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  TZ: "UTC"
+  LC_ALL: "C"
+  SOURCE_DATE_EPOCH: "1765800000"
+
+jobs:
+  build-machine-a:
+    name: reproducible build (runner A)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workspace-alpha
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: workspace-alpha
+          ref: ${{ github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.91.0"
+          targets: wasm32-unknown-unknown
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install brotli
+        run: pip install --disable-pip-version-check brotli
+
+      - name: Build Stylus verifiers (locked, path-remapped)
+        working-directory: workspace-alpha/verifier
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}/workspace-alpha=/pqcc --remap-path-prefix=${{ runner.temp }}=/tmp"
+        run: cargo build --locked --release --lib --workspace --exclude pqcc-bench --target wasm32-unknown-unknown
+
+      - name: Verify Stylus WASM size and exports
+        run: |
+          python verifier/size_gate.py --limit 22528 --root verifier/target/wasm32-unknown-unknown/release
+          python verifier/check_wasm.py verifier/target/wasm32-unknown-unknown/release
+
+      - name: Build wallet WASM signer (locked, path-remapped)
+        working-directory: workspace-alpha/wallet
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}/workspace-alpha=/pqcc --remap-path-prefix=${{ runner.temp }}=/tmp"
+        run: cargo build --locked --release --target wasm32-unknown-unknown
+
+      - name: Build Solidity contracts
+        working-directory: workspace-alpha/contracts
+        run: |
+          forge --version
+          forge build --sizes
+
+      - name: Generate release manifest, checksums, and CycloneDX SBOM
+        run: |
+          TAG="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.release_tag }}"
+          fi
+          python ops/release/build_manifest.py --out release-out --tag "$TAG" --require-all
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest-a
+          path: |
+            workspace-alpha/release-out/release-manifest.json
+            workspace-alpha/release-out/sbom.cdx.json
+            workspace-alpha/release-out/CHECKSUMS.sha256
+
+  build-machine-b:
+    name: reproducible build (runner B)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: workspace-beta
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: workspace-beta
+          ref: ${{ github.ref_name }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.91.0"
+          targets: wasm32-unknown-unknown
+
+      - uses: foundry-rs/foundry-toolchain@v1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install brotli
+        run: pip install --disable-pip-version-check brotli
+
+      - name: Build Stylus verifiers (locked, path-remapped)
+        working-directory: workspace-beta/verifier
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}/workspace-beta=/pqcc --remap-path-prefix=${{ runner.temp }}=/tmp"
+        run: cargo build --locked --release --lib --workspace --exclude pqcc-bench --target wasm32-unknown-unknown
+
+      - name: Build wallet WASM signer (locked, path-remapped)
+        working-directory: workspace-beta/wallet
+        env:
+          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}/workspace-beta=/pqcc --remap-path-prefix=${{ runner.temp }}=/tmp"
+        run: cargo build --locked --release --target wasm32-unknown-unknown
+
+      - name: Build Solidity contracts
+        working-directory: workspace-beta/contracts
+        run: |
+          forge --version
+          forge build --sizes
+
+      - name: Generate release manifest, checksums, and CycloneDX SBOM
+        run: |
+          TAG="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.release_tag }}"
+          fi
+          python ops/release/build_manifest.py --out release-out --tag "$TAG" --require-all
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest-b
+          path: |
+            workspace-beta/release-out/release-manifest.json
+            workspace-beta/release-out/sbom.cdx.json
+            workspace-beta/release-out/CHECKSUMS.sha256
+
+  verify-reproducibility:
+    name: compare hashes across two machines
+    needs: [build-machine-a, build-machine-b]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-manifest-a
+          path: artifacts/a
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-manifest-b
+          path: artifacts/b
+
+      - name: Compare SHA-256 contract & WASM manifests across runners
+        run: python ops/release/build_manifest.py --compare artifacts/a/release-manifest.json artifacts/b/release-manifest.json
+
+      - name: Verify Vault UI and Air-Gap QR suites
+        run: |
+          node site/tests/verify.mjs
+          node site/tests/verify-qr.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pqcc-freeze-bundle
+          path: |
+            artifacts/a/release-manifest.json
+            artifacts/a/sbom.cdx.json
+            artifacts/a/CHECKSUMS.sha256

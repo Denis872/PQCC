@@ -17,6 +17,7 @@ site/
   index.html              landing page markup and content
   vault.html              integrated Vault console (deposits, requests, quorum signing, recovery, ERC-1271)
   airgap.html             offline air-gapped signer (digest audit, animated Base45 QR & JSON fallback)
+  boundaries.html         standalone Protection Boundaries & legal disclosure page (8.5)
   css/styles.css          shared design tokens and landing layout
   css/vault.css           vault console styles extending styles.css
   js/main.js              landing animations, menu, accordions, form
@@ -49,7 +50,8 @@ site/
   - local `ML-DSA-44/65/87` key derivation and deterministic digest signing via `pqcc_wallet.wasm` (`pq_zeroize()` enforced, no seed storage or console logging);
   - dual backend: Local WASM Sandbox Simulator (real ML-DSA cryptography, 48h/7d timelock clock jumps) and Live JSON-RPC + EIP-1193 (`window.ethereum`) EOA gas payer for Arbitrum One / Arbitrum Sepolia / Nitro devnode;
   - deposits (`ETH` and allowlisted `ERC-20`), `PqPolicy` tx/24h/30d tracking, withdrawal requests with pre-sign anti-phishing verification (`requestDigest`), portable `pqcc/quorum-bundle/v1` multi-signer JSON collection, guardian cancellation/expiry, 7-day guardian recovery & owner veto, fee claim (`PqFee`), and Safe/ERC-1271 (`0x1626ba7e` / `0x20c13b0b`) verification;
-- `airgap.html`: zero-network offline signing surface (`pqcc/qr/v1`) emitting compact V9 `PQCCREQ1` / multi-frame Base45 `PQCC1` animated QR streams alongside removable-media `.json` fallback (`docs/reports/airgap-qr.md`).
+- `airgap.html`: zero-network offline signing surface (`pqcc/qr/v1`) emitting compact V9 `PQCCREQ1` / multi-frame Base45 `PQCC1` animated QR streams alongside removable-media `.json` fallback (`docs/reports/airgap-qr.md`);
+- `boundaries.html`: dedicated Protection Boundaries page detailing covered authorization primitives vs classical Ethereum/Arbitrum L1/L2 settlement exclusions prior to counsel review (`8.5`).
 - `prefers-reduced-motion` disables animation.
 
 ## Replacing a placeholder

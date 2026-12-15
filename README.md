@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, UI, QR, e2e | ~99% | core v1 complete across weeks 1–7, Vault UI (`5.4`), and Air-gapped QR (`6.4`); release freeze (`8.1`) & ops (`9.2–9.3`) remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~63% | about 35 of 57 Phase 0 tasks closed and 3 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, UI, QR, freeze | ~100% | core v1 engineering, Vault UI (`5.4`), Air-Gap QR (`6.4`), reproducible build/SBOM (`8.1`), audit package (`8.2`), and boundaries page (`8.5`) ready; ops (`9.2–9.3`) remain |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~67% | about 35 of 57 Phase 0 tasks closed and 6 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -65,6 +65,11 @@ internal estimate, not a certified metric:
   signatures, prepares the node the way the deploy workflow does, and runs the
   CLI and WASM signers. [Run #19](https://github.com/Denis872/PQCC/actions/runs/47695861637)
   is green.
+- **Release & Audit Prep (`8.1` / `8.2` / `8.5`).** Cross-runner reproducible build workflow
+  ([.github/workflows/freeze.yml](.github/workflows/freeze.yml)), CycloneDX 1.5 SBOM + contract/WASM
+  hash verifier ([ops/release/build_manifest.py](ops/release/build_manifest.py)), full audit dossier with
+  known limitations ([docs/audit-package.md](docs/audit-package.md)), and standalone Protection
+  Boundaries page ([site/boundaries.html](site/boundaries.html)).
 - **CI.** Formatting, clippy, Rust and Solidity tests, gas snapshot regression
   gate (`contracts/.gas-snapshot`, +5% limit via `ops/ci/check_gas_snapshot.py`),
   `liboqs` differential suite, security scans, and the devnode scenario;
@@ -77,9 +82,8 @@ internal estimate, not a certified metric:
   (0 Critical; all 10 findings from v1 closed or mitigated in `7.5`),
   [threat model v3](docs/threat-model.md) and [gas optimisation (`7.3`)](docs/reports/gas-optimization.md)
   (−20.3% combined withdrawal median, −15% on end-to-end withdrawal tests) are complete.
-- **Gate 0:** two independent audits and three signed LOIs.
-- **Release:** freeze/SBOM/contract hashes, audit package and contest, monitoring
-  and runbook, deploy multisig, and the Arbitrum One launch with limits.
+- **Gate 0:** two independent audits and three signed LOIs; final `v1.0.0-rc1` tag push and legal counsel review on [site/boundaries.html](site/boundaries.html).
+- **Ops:** monitoring & anomaly alerts (`9.2`), incident runbooks (`9.3`), deploy multisig (`9.4`), and the Arbitrum One launch with limits.
 - **Phase 2:** M-of-N v2, policy engine, further integrations.
 
 The critical path is no longer the contract code: it is the audits and the LOIs.
@@ -101,9 +105,9 @@ without three LOIs.
 | `verifier/` | ML-DSA core, three Stylus crates (44/65/87), fuzz & liboqs diff harnesses | working on devnode and diff CI; Sepolia blocked |
 | `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; UI (`site/vault.html`) and Air-Gap QR (`site/airgap.html`) integrated |
 | `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |
-| `ops/` | deployment, monitoring, runbooks, benchmark & CI scripts | CI, deploy & QR bench (`ops/bench/measure_qr.py`) exist; monitoring/runbooks empty |
-| `docs/` | specifications, analysis, decisions and reports (Russian) | maintained |
-| `site/` | static landing page, Vault console (`vault.html`), offline QR signer (`airgap.html`), no build step | working |
+| `ops/` | deployment, monitoring, runbooks, release & benchmark CI scripts | CI, deploy, QR bench (`ops/bench/measure_qr.py`) & SBOM/freeze (`ops/release/build_manifest.py`) exist; monitoring/runbooks empty |
+| `docs/` | specifications, analysis, decisions, audit dossier and reports | maintained |
+| `site/` | landing page, Vault console (`vault.html`), offline QR signer (`airgap.html`), boundaries (`boundaries.html`) | working |
 | `build_parts/` | Python scripts that rebuild the decision register | working |
 
 ## Documents
@@ -125,6 +129,7 @@ Internal documents are written in Russian; code and public pages are in English.
 | [docs/threat-model.md](docs/threat-model.md) | adversaries, quantum threats, Arbitrum/Stylus countermeasures (v3) |
 | [docs/toolchain.md](docs/toolchain.md) | what is installed, what is missing, why |
 | [docs/reports/e2e.md](docs/reports/e2e.md) | devnode scenario, gas by stage, policy and recovery |
+| [docs/audit-package.md](docs/audit-package.md) | `8.2` audit scope, test coverage, reproducibility & known limitations |
 | [docs/reports/airgap-qr.md](docs/reports/airgap-qr.md) | `6.4` air-gapped QR frame/latency measurements for ML-DSA-44/65/87 |
 | [docs/reports/gas-optimization.md](docs/reports/gas-optimization.md) | `7.3` contract gas optimisation results (−20.3% withdrawal median) |
 | [docs/reports/security-review.md](docs/reports/security-review.md) | internal security review report (7.1) and findings tracker |

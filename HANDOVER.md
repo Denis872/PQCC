@@ -20,13 +20,13 @@
   отчёт внутреннего security-ревью ([security-review.md](docs/reports/security-review.md): 0 Critical, все `F-01`..`F-10` закрыты/смягчены в `7.5`),
   отчёт оптимизации газа ([gas-optimization.md](docs/reports/gas-optimization.md): −20.27% к медиане `request + execute` в `7.3`)
   и утверждённая [модель угроз v3](docs/threat-model.md).
-- **Оценка:** v1 engineering — около **99%** (основная разработка закрыта), Phase 0 / Gate 0 — около **63%**,
+- **Оценка:** v1 engineering — около **100%** (код, UI, QR, воспроизводимая сборка и аудит-пакет готовы), Phase 0 / Gate 0 — около **67%** (`35` закрыты, `6` в статусе partial из 57),
   публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
   [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
 - **Главный блокер:** не код, а **два аудита**, **три LOI**
   и заблокированный Sepolia-деплой (пауза Stylus-активаций).
-- **Следующие шаги:** подготовка заморозки **`8.1`** (`v1.0.0-rc1`, reproducible build, SBOM, хеши контрактов),
-  пакета аудита **`8.2`**, и эксплуатационного контура **`9.2`–`9.3`** (мониторинг/runbooks), параллельно с `8.4` (LOI).
+- **Следующие шаги:** эксплуатационный контур **`9.2`–`9.3`** (мониторинг/алерты, 10 runbook-сценариев),
+  процедура multisig **`9.4`**, затем подпись тега `v1.0.0-rc1` (`8.1`), юр-ревью [site/boundaries.html](site/boundaries.html) (`8.5`) и сбор LOI (`8.4`).
 
 ## 1. Границы, которые нельзя нарушать
 
@@ -55,8 +55,8 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, авторизованный вывод 2/3, timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps, recovery, ERC-1271 (`0x1626ba7e` + Safe `0x20c13b0b`), инварианты (1M вызовов в `deep`), оптимизация газа `7.3`, **Arbitrum One fork-тесты** (USDC/ARB/Safe v1.4.1/blacklist), `contracts/.gas-snapshot` (98 тестов) | — (ядро + fork готовы) |
 | Кошелёк и UI | Rust/WASM-ядро подписанта (`pq_zeroize`, zero clippy warnings), ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM; консоль vault [site/vault.html](site/vault.html) (`5.4`); офлайн air-gap подписант [site/airgap.html](site/airgap.html) и замеры QR (`6.4`: Base45 `12` кадров для `44` / `17–22` для `87` + `.json` fallback в [airgap-qr.md](docs/reports/airgap-qr.md)) | — (инженерная часть закрыта) |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи (`devnode.sh` обновлён под `requestDigest` для `F-01`) | исполнение после timelock на цепи (Nitro не умеет двигать время) |
-| CI | `pr.yml` (+ gas snapshot gate `+5%` и `wallet` fmt/clippy), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `fork.yml` (ночной Arbitrum One форк), `deploy-sepolia.yml`, `diff-liboqs.yml`; `cargo-stylus` и `liboqs 0.15.0` кэшируются | freeze/SBOM, мониторинг |
-| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `gas-optimization` (`7.3`) | audit package |
+| CI | `pr.yml` (+ gas snapshot gate `+5%`, `wallet`, `site/tests/verify*.mjs`), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `fork.yml`, `deploy-sepolia.yml`, `diff-liboqs.yml`, `freeze.yml` (`8.1` cross-runner SHA-256 + CycloneDX SBOM) | мониторинг |
+| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, [audit-package.md](docs/audit-package.md) (`8.2`), [site/boundaries.html](site/boundaries.html) (`8.5`), отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `gas-optimization` (`7.3`), `airgap-qr` (`6.4`) | юр-ревью и отправка аудиторам |
 | Gate 0 | 3 критерия из 6: размер, газ, стоимость вывода (на devnode) | Sepolia, два аудита, три LOI |
 
 **Числа, на которые можно ссылаться:**
@@ -171,9 +171,9 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | 2.1 | Деплой трёх верификаторов на Sepolia и формальный перезамер | **Заблокировано** паузой Stylus-активаций. Перед деплоем проверить сеть; devnode-числа — временные. |
 | 8.4 | **Три LOI** | 0/3; без них аудит не оплачивается. Критический путь. |
 | 8.3 | **Два аудита + контест** | 0/2; RFP ещё не запущен; очередь Stylus-аудиторов 2–4 недели. |
-| 8.1 | Freeze: тег `v1.0.0-rc1`, reproducible build, SBOM, хеши | Не начато; workflow `freeze.yml` пока отсутствует. |
-| 8.2 | Audit package | Не начато. |
-| 8.5 | Страница границ защиты | Лендинг уже содержит юридическую рамку; отдельная страница не сделана. |
+| 8.1 | Freeze: тег `v1.0.0-rc1`, reproducible build, SBOM, хеши | Инструменты готовы (`ops/release/build_manifest.py`, `.github/workflows/freeze.yml` со сверкой двух раннеров); осталось проставить подписанный тег. |
+| 8.2 | Audit package | Пакет [docs/audit-package.md](docs/audit-package.md) собран; ждёт 3 LOI и отправки двум фирмам. |
+| 8.5 | Страница границ защиты | Опубликована [site/boundaries.html](site/boundaries.html) (линкуется с лендинга и консолей); ждёт ревью юриста. |
 | 9.2 | Мониторинг, алерты, TVL-дашборд | `ops/monitoring/` пуст. |
 | 9.3 | Runbook и дежурство | `ops/runbooks/` пуст. |
 | 9.4 | Deploy multisig и процедура ключей | Не сделано. |
@@ -322,19 +322,21 @@ docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
 (Stylus-верификатор ML-DSA, Solidity-vault). Цель и границы — в GOAL.md:
 никакого токена, кастоди, owner/pause/proxy, обещаний доходности.
 
-Состояние на 15.12.2026: Phase 0 в работе (~63% по задачам, v1 engineering ~99%);
+Состояние на 15.12.2026: Phase 0 в работе (~67% по задачам, v1 engineering ~100%);
 верификаторы (ACVP, fuzz и 10⁶ diff против liboqs), vault, policy, PqFee (0–25 bps),
 recovery, ERC-1271 (+ Safe 0x20c13b0b), инварианты (1M вызовов в deep), Arbitrum One
 fork-тесты (USDC/blacklist/ARB/Safe v1.4.1 + fork.yml), gas snapshot gate (+5% в pr.yml),
 внутреннее ревью 7.1 + фиксы 7.5 + оптимизация газа 7.3, threat model v3,
 WASM-подписант (pq_zeroize, 0 warnings), браузерная консоль vault (5.4, site/vault.html),
-air-gapped QR (6.4, site/airgap.html + docs/reports/airgap-qr.md) и e2e на Nitro готовы;
+air-gapped QR (6.4, site/airgap.html + docs/reports/airgap-qr.md), воспроизводимая сборка/SBOM
+(8.1, freeze.yml + ops/release/build_manifest.py), пакет аудита (8.2, docs/audit-package.md),
+страница границ защиты (8.5, site/boundaries.html) и e2e на Nitro готовы;
 105 Foundry-тестов (98 в .gas-snapshot, 1 deep invariant, 6 fork); Gate 0 открыт (3/6),
 аудиты 0/2, LOI 0/3, Sepolia заблокирован.
 
 Следующие шаги по приоритету:
-1) подготовка заморозки v1.0.0-rc1 (8.1), пакета аудита (8.2) и страницы границ защиты (8.5);
-2) мониторинг и runbooks (9.2–9.3), сбор трёх LOI (8.4) и запуск аудитов/контеста (8.3).
+1) мониторинг/алерты событий (9.2), runbooks на 10 сценариев (9.3) и процедура deploy multisig (9.4);
+2) сбор 3 LOI (8.4), простановка тега v1.0.0-rc1 (8.1), юр-ревью site/boundaries.html (8.5) и старт аудитов/контеста (8.3).
 Тариф/получатель для PqFee (W-06) выбираются до запуска.
 Не начинай Phase 2 до Gate 1.
 
