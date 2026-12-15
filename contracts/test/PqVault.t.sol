@@ -88,7 +88,9 @@ contract PqVaultTest is Test {
             largeThresholds: _one(1e6),
             txLimits: _one(1e6),
             dailyLimits: _one(1e7),
-            monthlyLimits: _one(1e8)
+            monthlyLimits: _one(1e8),
+            feeRateBps: 0,
+            feeRecipient: address(0)
         });
 
         PqVault feeVault = new PqVault(address(verifier), config);
@@ -379,7 +381,9 @@ contract PqVaultTest is Test {
             largeThresholds: _limits(),
             txLimits: _txLimits(),
             dailyLimits: _dailyLimits(),
-            monthlyLimits: _monthlyLimits()
+            monthlyLimits: _monthlyLimits(),
+            feeRateBps: 0,
+            feeRecipient: address(0)
         });
     }
 
@@ -399,7 +403,9 @@ contract PqVaultTest is Test {
             largeThresholds: _one(ETH_LARGE),
             txLimits: txLimits,
             dailyLimits: dailyLimits,
-            monthlyLimits: monthlyLimits
+            monthlyLimits: monthlyLimits,
+            feeRateBps: 0,
+            feeRecipient: address(0)
         });
 
         return new PqVault(address(verifier), config);

@@ -3,6 +3,7 @@ pragma solidity 0.8.28;
 
 import {IERC1271} from "./interfaces/IERC1271.sol";
 import {IPqVerifier} from "./interfaces/IPqVerifier.sol";
+import {PqFee} from "./PqFee.sol";
 import {PqPolicy} from "./PqPolicy.sol";
 
 /// @title PqVault
@@ -62,6 +63,8 @@ contract PqVault is IERC1271 {
         uint256[] txLimits;
         uint256[] dailyLimits;
         uint256[] monthlyLimits;
+        uint16 feeRateBps;
+        address feeRecipient;
     }
 
     address public immutable verifier;
@@ -69,10 +72,15 @@ contract PqVault is IERC1271 {
     uint8 public immutable guardianThreshold;
     /// @notice Spend-limit policy deployed by this vault, fixed at the vault's birth.
     PqPolicy public immutable policy;
+    /// @notice Pro-rata fee module deployed by this vault, fixed at the vault's birth.
+    PqFee public immutable fee;
+    /// @notice Recipient of accrued custody fees, fixed at deployment.
+    address public immutable feeRecipient;
 
     mapping(address asset => bool) public isAsset;
     mapping(address asset => uint256) public balanceOf;
     mapping(address asset => uint256) public largeThreshold;
+    mapping(address asset => uint256) public claimableFee;
 
     bytes32[] private _signers;
     bytes32[] private _guardians;
@@ -97,6 +105,8 @@ contract PqVault is IERC1271 {
     );
     event WithdrawalExecuted(uint256 indexed id);
     event WithdrawalCancelled(uint256 indexed id);
+    event FeeCollected(address indexed asset, uint256 amount);
+    event FeeDeferred(address indexed asset, uint256 amount);
     event RecoveryInitiated(
         uint256 indexed id, bytes32 indexed newSignersHash, uint8 newThreshold, uint64 executeAfter
     );
@@ -142,6 +152,8 @@ contract PqVault is IERC1271 {
         guardianThreshold = config_.guardianThreshold;
         policy =
             new PqPolicy(address(this), config_.assets, config_.txLimits, config_.dailyLimits, config_.monthlyLimits);
+        fee = new PqFee(address(this), config_.feeRateBps, config_.feeRecipient, config_.assets);
+        feeRecipient = config_.feeRecipient;
 
         for (uint256 i; i < config_.signers.length; ++i) {
             _signers.push(config_.signers[i]);
@@ -158,7 +170,9 @@ contract PqVault is IERC1271 {
     /// @notice Deposits the native asset.
     function deposit() external payable {
         if (msg.value == 0) revert ZeroAmount();
-        balanceOf[ETH] += msg.value;
+        uint256 oldBalance = balanceOf[ETH];
+        balanceOf[ETH] = oldBalance + msg.value;
+        fee.accrue(ETH, oldBalance);
         emit Deposited(ETH, msg.value);
     }
 
@@ -173,7 +187,9 @@ contract PqVault is IERC1271 {
         uint256 received = _tokenBalance(token) - before;
         if (received != amount) revert TransferFailed();
 
-        balanceOf[token] += received;
+        uint256 oldBalance = balanceOf[token];
+        balanceOf[token] = oldBalance + received;
+        fee.accrue(token, oldBalance);
         emit Deposited(token, received);
     }
 
@@ -222,15 +238,38 @@ contract PqVault is IERC1271 {
 
         _checkQuorum(_signers, threshold, publicKeys, signatures, digestFor(id));
 
-        if (request.amount > balanceOf[request.asset]) revert InsufficientBalance();
+        uint256 available = balanceOf[request.asset];
+        if (request.amount > available) revert InsufficientBalance();
+
+        uint256 feeDue = fee.pending(request.asset, available);
+        uint256 feePaid = feeDue > available ? available : feeDue;
+        uint256 payout = available - request.amount >= feePaid ? request.amount : available - feePaid;
+
         request.executed = true;
-        balanceOf[request.asset] -= request.amount;
+        balanceOf[request.asset] = available - payout - feePaid;
 
         _locked = true;
-        _send(request.asset, request.to, request.amount);
+        fee.consume(request.asset, available);
+        if (payout > 0) _send(request.asset, request.to, payout);
+        if (feePaid > 0) _payFee(request.asset, feePaid);
         _locked = false;
 
         emit WithdrawalExecuted(id);
+    }
+
+    /// @notice Transfers previously deferred custody fees to the immutable fee recipient.
+    function claimFee(address asset) external {
+        if (_locked) revert Reentrant();
+        uint256 amount = claimableFee[asset];
+        if (amount == 0) revert ZeroAmount();
+
+        claimableFee[asset] = 0;
+        _locked = true;
+        bool ok = _trySendFee(asset, amount);
+        _locked = false;
+        if (!ok) revert TransferFailed();
+
+        emit FeeCollected(asset, amount);
     }
 
     /// @notice Cancels a pending withdrawal with a quorum of guardian signatures.
@@ -519,6 +558,25 @@ contract PqVault is IERC1271 {
             _signers.push(newSigners[i]);
         }
         threshold = newThreshold;
+    }
+
+    function _payFee(address asset, uint256 amount) private {
+        if (_trySendFee(asset, amount)) {
+            emit FeeCollected(asset, amount);
+        } else {
+            claimableFee[asset] += amount;
+            emit FeeDeferred(asset, amount);
+        }
+    }
+
+    function _trySendFee(address asset, uint256 amount) private returns (bool ok) {
+        if (asset == ETH) {
+            (ok,) = feeRecipient.call{value: amount}("");
+        } else {
+            bytes memory data;
+            (ok, data) = asset.call(abi.encodeWithSelector(bytes4(0xa9059cbb), feeRecipient, amount));
+            ok = ok && (data.length == 0 || (data.length >= 32 && abi.decode(data, (bool))));
+        }
     }
 
     function _send(address asset, address to, uint256 amount) private {

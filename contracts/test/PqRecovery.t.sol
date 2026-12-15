@@ -248,7 +248,9 @@ contract PqRecoveryTest is Test {
             largeThresholds: _one(1 ether),
             txLimits: _one(10 ether),
             dailyLimits: _one(100 ether),
-            monthlyLimits: _one(300 ether)
+            monthlyLimits: _one(300 ether),
+            feeRateBps: 0,
+            feeRecipient: address(0)
         });
     }
 

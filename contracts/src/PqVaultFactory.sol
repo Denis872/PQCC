@@ -8,6 +8,9 @@ import {PqVault} from "./PqVault.sol";
 /// @dev The factory holds no funds and has no owner. A vault's verifier is chosen from
 ///      the three immutable addresses, so a caller cannot point a vault at arbitrary code.
 contract PqVaultFactory {
+    /// @notice Maximum custody fee rate allowed by ADR-0009 (0.25% = 25 bps).
+    uint16 public constant MAX_FEE_RATE_BPS = 25;
+
     address public immutable verifier44;
     address public immutable verifier65;
     address public immutable verifier87;
@@ -17,6 +20,7 @@ contract PqVaultFactory {
     error UnknownParameterSet();
     error DeploymentFailed();
     error ZeroAddress();
+    error InvalidFeeRate();
 
     constructor(address verifier44_, address verifier65_, address verifier87_) {
         if (verifier44_ == address(0) || verifier65_ == address(0) || verifier87_ == address(0)) {
@@ -34,6 +38,7 @@ contract PqVaultFactory {
         external
         returns (address vault)
     {
+        if (config.feeRateBps > MAX_FEE_RATE_BPS) revert InvalidFeeRate();
         address verifier = verifierFor(parameterSet);
 
         bytes memory code = bytes.concat(type(PqVault).creationCode, abi.encode(verifier, config));

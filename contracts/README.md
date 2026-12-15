@@ -55,12 +55,14 @@ how signatures drift out of sync with the contract.
 
 Implemented: deposits (native and allowlisted ERC-20, fee-on-transfer rejected),
 withdrawal requests, quorum execution, per-asset timelock thresholds, guardian
-cancellation, per-asset spend limits (`PqPolicy`), guardian recovery with owner veto,
-deterministic deployment (`PqVaultFactory`), ERC-1271 signature validation
-(`isValidSignature` over `erc1271Digest(hash)`, encoding `abi.encode(publicKeys, signatures)`),
-and stateful Foundry invariant tests (`test/invariant/PqVaultInvariant.t.sol`, verified
-for 1,000,000 calls under `FOUNDRY_PROFILE=deep`).
+cancellation, per-asset spend limits (`PqPolicy`), pro-rata custody fee accrual
+(`PqFee`, 0–25 bps, capped at remaining balance with non-blocking fallback to
+`claimableFee`), guardian recovery with owner veto, deterministic deployment
+(`PqVaultFactory`), ERC-1271 signature validation (`isValidSignature` over
+`erc1271Digest(hash)`, encoding `abi.encode(publicKeys, signatures)`), and stateful
+Foundry invariant tests (`test/invariant/PqVaultInvariant.t.sol`, verified for
+1,000,000 calls under `FOUNDRY_PROFILE=deep`).
 
-Planned: `PqFee` fee accrual (week 5) and fork tests.
+Planned: fork tests with real Arbitrum One USDC/ARB.
 The reasoning is in [docs/adr/0006-vault-architecture.md](../docs/adr/0006-vault-architecture.md)
 and the three decision records it points to.

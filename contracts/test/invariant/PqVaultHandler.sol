@@ -3,20 +3,23 @@ pragma solidity 0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 
+import {PqFee} from "../../src/PqFee.sol";
 import {PqPolicy} from "../../src/PqPolicy.sol";
 import {PqVault} from "../../src/PqVault.sol";
 import {MockERC20} from "../mocks/Mocks.sol";
 
-/// @notice Stateful fuzz handler driving valid and adversarial flows against PqVault, PqPolicy
-///         and guardian recovery while maintaining ghost accounting for invariant assertions.
+/// @notice Stateful fuzz handler driving valid and adversarial flows against PqVault, PqPolicy,
+///         PqFee and guardian recovery while maintaining ghost accounting for invariant assertions.
 contract PqVaultHandler is Test {
     bytes4 private constant ERC1271_MAGIC = 0x1626ba7e;
     bytes4 private constant ERC1271_INVALID = 0xffffffff;
 
     PqVault public immutable vault;
     PqPolicy public immutable policy;
+    PqFee public immutable fee;
     MockERC20 public immutable usdc;
     address public immutable recipient;
+    address public immutable feeRecipient;
 
     address public constant ETH = address(0);
 
@@ -39,8 +42,10 @@ contract PqVaultHandler is Test {
     mapping(address asset => uint256) public ghostDeposited;
     mapping(address asset => uint256) public ghostWithdrawn;
     mapping(address asset => uint256) public ghostAuthorizedWithdrawn;
+    mapping(address asset => uint256) public ghostFeesPaid;
     uint256 public ghostUnsolicitedUsdc;
     uint256 public immutable ghostRecipientStartEth;
+    uint256 public immutable ghostFeeRecipientStartEth;
 
     mapping(uint256 id => uint64) public ghostReqCreatedAt;
     mapping(uint256 id => uint64) public ghostReqExpectedExecuteAfter;
@@ -56,12 +61,15 @@ contract PqVaultHandler is Test {
     bool public ghostViolation;
     string public ghostViolationReason;
 
-    constructor(PqVault vault_, MockERC20 usdc_, address recipient_) {
+    constructor(PqVault vault_, MockERC20 usdc_, address recipient_, address feeRecipient_) {
         vault = vault_;
         policy = vault_.policy();
+        fee = vault_.fee();
         usdc = usdc_;
         recipient = recipient_;
+        feeRecipient = feeRecipient_;
         ghostRecipientStartEth = recipient_.balance;
+        ghostFeeRecipientStartEth = feeRecipient_.balance;
 
         for (uint256 i; i < 5; ++i) {
             _signerPks[i] = abi.encodePacked("signer-", i);
@@ -174,14 +182,22 @@ contract PqVaultHandler is Test {
         }
 
         uint256 balBefore = vault.balanceOf(req.asset);
+        uint256 recBefore = req.asset == ETH ? recipient.balance : usdc.balanceOf(recipient);
+        uint256 feeBefore = req.asset == ETH ? feeRecipient.balance : usdc.balanceOf(feeRecipient);
         vault.executeWithdrawal(id, pks, sigs);
-        if (vault.balanceOf(req.asset) != balBefore - req.amount) _fail("withdrawal debit mismatch");
+        uint256 recDelta = (req.asset == ETH ? recipient.balance : usdc.balanceOf(recipient)) - recBefore;
+        uint256 feeDelta = (req.asset == ETH ? feeRecipient.balance : usdc.balanceOf(feeRecipient)) - feeBefore;
+        if (balBefore - vault.balanceOf(req.asset) != recDelta + feeDelta + vault.claimableFee(req.asset)) {
+            _fail("withdrawal debit mismatch");
+        }
+        if (recDelta > req.amount) _fail("recipient overpaid");
         if (nowTs < req.executeAfter || nowTs >= req.deadline) _fail("timelock or deadline invariant broken");
 
         ghostReqExecuted[id] = true;
         ghostReqExecutedAt[id] = nowTs;
-        ghostWithdrawn[req.asset] += req.amount;
-        ghostAuthorizedWithdrawn[req.asset] += req.amount;
+        ghostWithdrawn[req.asset] += recDelta;
+        ghostAuthorizedWithdrawn[req.asset] += recDelta;
+        ghostFeesPaid[req.asset] += feeDelta;
         _removePendingRequest(slot);
         _closedRequestIds.push(id);
     }
@@ -429,14 +445,18 @@ contract PqVaultHandler is Test {
             (bool ok,) = address(vault).call(abi.encodeCall(PqVault.executeRecovery, (id, wrongSet)));
             if (ok) _fail("recovery executed with wrong signer set");
         } else if (kind == 9) {
-            // Direct unauthorized calls to PqPolicy from non-vault address.
+            // Direct unauthorized calls to PqPolicy and PqFee from non-vault address.
             address caller = address(uint160(bound(saltSeed, 1, 10_000)));
             if (caller == address(vault)) caller = address(0xDEAD);
             vm.prank(caller);
             (bool ok1,) = address(policy).call(abi.encodeCall(PqPolicy.reserve, (ETH, 1)));
             vm.prank(caller);
             (bool ok2,) = address(policy).call(abi.encodeCall(PqPolicy.release, (ETH, 1)));
-            if (ok1 || ok2) _fail("non-vault called PqPolicy");
+            vm.prank(caller);
+            (bool ok3,) = address(fee).call(abi.encodeCall(PqFee.accrue, (ETH, 1)));
+            vm.prank(caller);
+            (bool ok4,) = address(fee).call(abi.encodeCall(PqFee.consume, (ETH, 1)));
+            if (ok1 || ok2 || ok3 || ok4) _fail("non-vault called PqPolicy or PqFee");
         } else if (kind == 10) {
             // Old/inactive signer (e.g. removed after recovery) cannot execute withdrawals or veto recoveries.
             (bool found, uint8 inactiveIdx) = _findInactiveSigner();

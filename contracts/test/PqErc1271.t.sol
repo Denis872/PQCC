@@ -521,7 +521,9 @@ contract PqErc1271Test is Test {
             largeThresholds: large,
             txLimits: txLim,
             dailyLimits: dailyLim,
-            monthlyLimits: monthlyLim
+            monthlyLimits: monthlyLim,
+            feeRateBps: 0,
+            feeRecipient: address(0)
         });
     }
 }

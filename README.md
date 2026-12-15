@@ -13,18 +13,18 @@ in marketing copy.
 
 Phase 0 is in progress (last updated 15 December 2026). The v1 core works end to
 end on a Nitro devnode: the three ML-DSA verifiers, the vault with spend limits,
-guardian recovery and ERC-1271, the WASM signer, and the devnode scenario through
-both the CLI and browser signers. Gate 0 is still open: the two audits and three
-design-partner LOIs have not started, and the Sepolia verifier deployment is
-blocked by the paused Stylus activations.
+custody fee accrual, guardian recovery and ERC-1271, the WASM signer, and the
+devnode scenario through both the CLI and browser signers. Gate 0 is still open:
+the two audits and three design-partner LOIs have not started, and the Sepolia
+verifier deployment is blocked by the paused Stylus activations.
 
 Rough progress, by the task list in [docs/dev-plan.md](docs/dev-plan.md) — an
 internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, e2e | ~75–80% | weeks 1–6 of the plan; fee, UI/QR, verifier fuzz/liboqs and fork tests remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~42–45% | about 24 of 57 Phase 0 tasks fully closed and 3–4 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, e2e | ~80% | weeks 1–6 core contracts done; UI/QR, verifier fuzz/liboqs and fork tests remain |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~45% | about 25 of 57 Phase 0 tasks fully closed and 3–4 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -42,10 +42,11 @@ internal estimate, not a certified metric:
   856 210 on the Nitro devnode.
 - **Vault.** ETH and ERC-20 deposits, withdrawal requests with nonce and deadline,
   2/3 ML-DSA quorum, 48-hour timelock above the per-asset threshold, guardian
-  cancellation, per-asset transaction/24-hour/30-day limits, guardian recovery
-  with a seven-day delay and owner veto, and ERC-1271 (`isValidSignature` over
-  `erc1271Digest`) tested with Safe contract-signature flows. 74 Foundry tests
-  (including the stateful invariant suite verified at 1,000,000 calls under
+  cancellation, per-asset transaction/24-hour/30-day limits, pro-rata custody
+  fees (`PqFee`, 0–25 bps, non-blocking), guardian recovery with a seven-day
+  delay and owner veto, and ERC-1271 (`isValidSignature` over `erc1271Digest`)
+  tested with Safe contract-signature flows. 86 Foundry tests (including the
+  stateful invariant suite verified at 1,000,000 calls under
   `FOUNDRY_PROFILE=deep`) cover the contracts.
 - **Factory.** CREATE2 deployment with pinned verifier addresses and a shared
   configuration struct.
@@ -60,7 +61,7 @@ internal estimate, not a certified metric:
 
 ### Still open
 
-- **Contracts:** `PqFee`; fork tests with real USDC/ARB.
+- **Contracts:** fork tests with real USDC/ARB.
 - **Verifier:** calldata fuzz, differential tests against liboqs, and the Sepolia
   deployment and formal remeasurement when Stylus activations return.
 - **Wallet/UI:** the browser page for deposits, requests and quorum collection,
@@ -87,7 +88,7 @@ without three LOIs.
 
 | Path | Contents | Status |
 |---|---|---|
-| `contracts/` | Solidity: vault, factory, policy, recovery, ERC-1271; fee pending | vault/factory/policy/ERC-1271 + invariants working, 74 tests |
+| `contracts/` | Solidity: vault, factory, policy, fee, recovery, ERC-1271 | core contracts + 1M-call invariants working, 86 tests |
 | `verifier/` | ML-DSA core, three Stylus crates (44/65/87), benchmark CLI | working on devnode; Sepolia blocked |
 | `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; browser vault UI and QR pending |
 | `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |

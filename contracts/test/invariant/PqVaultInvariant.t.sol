@@ -14,6 +14,7 @@ import {PqVaultHandler} from "./PqVaultHandler.sol";
 ///         request/recovery nonces, closed-state irreversibility and signer-set invariants.
 contract PqVaultInvariantTest is Test {
     address internal constant RECIPIENT = address(0xBEEF);
+    address internal constant FEE_RECIPIENT = address(0xFEE1);
 
     PqVaultFactory internal factory;
     PqVault internal vault;
@@ -28,7 +29,7 @@ contract PqVaultInvariantTest is Test {
         factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
         vault = PqVault(factory.createVault(uint8(44), bytes32(uint256(1)), _initialConfig()));
         policy = vault.policy();
-        handler = new PqVaultHandler(vault, usdc, RECIPIENT);
+        handler = new PqVaultHandler(vault, usdc, RECIPIENT, FEE_RECIPIENT);
 
         bytes4[] memory selectors = new bytes4[](11);
         selectors[0] = PqVaultHandler.depositEth.selector;
@@ -89,18 +90,31 @@ contract PqVaultInvariantTest is Test {
         address token = address(usdc);
 
         // Vault balances match what the vault accounts for (unsolicited ERC-20 excluded from internal accounting).
-        assertEq(address(vault).balance, vault.balanceOf(eth));
-        assertEq(usdc.balanceOf(address(vault)), vault.balanceOf(token) + handler.ghostUnsolicitedUsdc());
+        assertEq(address(vault).balance, vault.balanceOf(eth) + vault.claimableFee(eth));
+        assertEq(
+            usdc.balanceOf(address(vault)),
+            vault.balanceOf(token) + vault.claimableFee(token) + handler.ghostUnsolicitedUsdc()
+        );
 
-        // Ghost conservation: deposits minus authorized withdrawals equal accounted vault balances.
-        assertEq(vault.balanceOf(eth), handler.ghostDeposited(eth) - handler.ghostAuthorizedWithdrawn(eth));
-        assertEq(vault.balanceOf(token), handler.ghostDeposited(token) - handler.ghostAuthorizedWithdrawn(token));
+        // Ghost conservation: deposits minus payouts and fees equal accounted vault balances.
+        assertEq(
+            vault.balanceOf(eth),
+            handler.ghostDeposited(eth) - handler.ghostAuthorizedWithdrawn(eth) - handler.ghostFeesPaid(eth)
+                - vault.claimableFee(eth)
+        );
+        assertEq(
+            vault.balanceOf(token),
+            handler.ghostDeposited(token) - handler.ghostAuthorizedWithdrawn(token) - handler.ghostFeesPaid(token)
+                - vault.claimableFee(token)
+        );
         assertEq(handler.ghostWithdrawn(eth), handler.ghostAuthorizedWithdrawn(eth));
         assertEq(handler.ghostWithdrawn(token), handler.ghostAuthorizedWithdrawn(token));
 
-        // Recipient received exactly the authorized withdrawn amounts.
+        // Recipients received exactly the authorized payouts and settled fees.
         assertEq(RECIPIENT.balance, handler.ghostRecipientStartEth() + handler.ghostAuthorizedWithdrawn(eth));
         assertEq(usdc.balanceOf(RECIPIENT), handler.ghostAuthorizedWithdrawn(token));
+        assertEq(FEE_RECIPIENT.balance, handler.ghostFeeRecipientStartEth() + handler.ghostFeesPaid(eth));
+        assertEq(usdc.balanceOf(FEE_RECIPIENT), handler.ghostFeesPaid(token));
     }
 
     function _assertQuorumAndRequests() private view {
@@ -209,7 +223,9 @@ contract PqVaultInvariantTest is Test {
             largeThresholds: large,
             txLimits: txLim,
             dailyLimits: dailyLim,
-            monthlyLimits: monthlyLim
+            monthlyLimits: monthlyLim,
+            feeRateBps: 10,
+            feeRecipient: FEE_RECIPIENT
         });
     }
 }

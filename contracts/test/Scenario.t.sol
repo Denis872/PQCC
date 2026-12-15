@@ -222,7 +222,9 @@ contract ScenarioTest is Test {
             largeThresholds: _limits(),
             txLimits: _txLimits(),
             dailyLimits: _dailyLimits(),
-            monthlyLimits: _monthlyLimits()
+            monthlyLimits: _monthlyLimits(),
+            feeRateBps: 0,
+            feeRecipient: address(0)
         });
     }
 

@@ -88,9 +88,9 @@ guardian_1=$(field "$G1" pk_hash)
 guardian_2=$(field "$G2" pk_hash)
 guardian_3=$(field "$G3" pk_hash)
 bytecode=$(cd "$contracts" && forge inspect src/PqVault.sol:PqVault bytecode)
-config="([$signer_1,$signer_2,$signer_3],2,[$guardian_1,$guardian_2,$guardian_3],2,[$ZERO_ASSET],[$LARGE_THRESHOLD],[$TX_LIMIT],[$DAILY_LIMIT],[$MONTHLY_LIMIT])"
+config="([$signer_1,$signer_2,$signer_3],2,[$guardian_1,$guardian_2,$guardian_3],2,[$ZERO_ASSET],[$LARGE_THRESHOLD],[$TX_LIMIT],[$DAILY_LIMIT],[$MONTHLY_LIMIT],0,$ZERO_ASSET)"
 encoded=$(cast abi-encode \
-  "constructor(address,(bytes32[],uint8,bytes32[],uint8,address[],uint256[],uint256[],uint256[],uint256[]))" \
+  "constructor(address,(bytes32[],uint8,bytes32[],uint8,address[],uint256[],uint256[],uint256[],uint256[],uint16,address))" \
   "$VERIFIER" "$config")
 # Arbitrum charges a transaction's compressed data as L1 poster gas before the EVM runs,
 # which forge script's estimate missed. The devnode starts with a 50 gwei L1 base fee and
