@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, e2e | ~90% | weeks 1–6, fuzz/liboqs, gas snapshot and internal security review done; fixes (7.5), gas opt, UI/QR and fork tests remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~55% | about 30 of 57 Phase 0 tasks closed and 3–4 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, e2e | ~91% | weeks 1–6, fuzz/liboqs, gas snapshot, security review and threat model v3 done; fixes (7.5), gas opt, UI/QR and fork tests remain |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~56% | about 31 of 57 Phase 0 tasks closed and 3–4 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -70,8 +70,8 @@ internal estimate, not a certified metric:
 - **Wallet/UI:** the browser page for deposits, requests and quorum collection,
   and the air-gapped QR flow.
 - **Security:** [internal security review](docs/reports/security-review.md)
-  completed (0 Critical, 1 High, 3 Medium, 6 Low/CI); fixing findings (7.5),
-  threat model v3 (7.2), and the −10% gas optimisation target (7.3) remain.
+  (0 Critical, 1 High, 3 Medium, 6 Low/CI) and [threat model v3](docs/threat-model.md)
+  are complete; fixing findings (7.5) and the −10% gas optimisation target (7.3) remain.
 - **Gate 0:** two independent audits and three signed LOIs.
 - **Release:** freeze/SBOM/contract hashes, audit package and contest, monitoring
   and runbook, deploy multisig, and the Arbitrum One launch with limits.
@@ -117,9 +117,10 @@ Internal documents are written in Russian; code and public pages are in English.
 | [docs/adr/](docs/adr/README.md) | architecture decision records |
 | [PQCC_decision_register.xlsx](PQCC_decision_register.xlsx) | 304 decisions in 23 domains |
 | [docs/crypto-spec.md](docs/crypto-spec.md) | key, address and signature formats |
-| [docs/threat-model.md](docs/threat-model.md) | adversaries, quantum threats, countermeasures (v0.1) |
+| [docs/threat-model.md](docs/threat-model.md) | adversaries, quantum threats, Arbitrum/Stylus countermeasures (v3) |
 | [docs/toolchain.md](docs/toolchain.md) | what is installed, what is missing, why |
 | [docs/reports/e2e.md](docs/reports/e2e.md) | devnode scenario, gas by stage, policy and recovery |
+| [docs/reports/security-review.md](docs/reports/security-review.md) | internal security review report (7.1) and findings tracker |
 | [docs/reports/week-1.md](docs/reports/week-1.md) | verifier measurements and Gate 0 status |
 | [PLAN.md](PLAN.md) | long-term L1 plan, Phase 3 and later |
 

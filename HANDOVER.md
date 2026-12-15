@@ -16,16 +16,17 @@
 - **Сейчас:** Phase 0 в работе. Ядро v1 работает end-to-end на Nitro devnode:
   три верификатора (ACVP, fuzz/mutation и 10⁶ diff-прогон против `liboqs`),
   vault с лимитами, комиссией `PqFee`, guardian recovery и ERC-1271,
-  WASM-подписант, e2e, инвариант-тесты на ≥10⁶ вызовов, gas snapshot gate (+5%) в PR CI
-  и отчёт внутреннего security-ревью ([security-review.md](docs/reports/security-review.md): 0 Critical, 1 High, 3 Medium, 6 Low).
-- **Оценка:** v1 engineering — около **90%**, Phase 0 / Gate 0 — около **55%**,
+  WASM-подписант, e2e, инвариант-тесты на ≥10⁶ вызовов, gas snapshot gate (+5%) в PR CI,
+  отчёт внутреннего security-ревью ([security-review.md](docs/reports/security-review.md): 0 Critical, 1 High, 3 Medium, 6 Low)
+  и утверждённая [модель угроз v3](docs/threat-model.md).
+- **Оценка:** v1 engineering — около **91%**, Phase 0 / Gate 0 — около **56%**,
   публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
   [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
 - **Главный блокер:** не код, а **два аудита**, **три LOI**, закрытие находок 7.1 (`7.5`)
   и заблокированный Sepolia-деплой (пауза Stylus-активаций).
-- **Следующие шаги по коду:** 7.2 (threat model v3), затем 7.5 (исправление
-  `F-01`..`F-10`, начиная с выбора архитектуры авторизации `requestWithdrawal`) и
-  7.3 оптимизация газа (−10% к выводу под gas snapshot gate); UI/QR идут параллельно.
+- **Следующие шаги по коду:** 7.5 (исправление `F-01`..`F-10`, начиная с выбора
+  архитектуры авторизации `requestWithdrawal`), затем 7.3 оптимизация газа
+  (−10% к выводу под gas snapshot gate); UI/QR идут параллельно.
 
 ## 1. Границы, которые нельзя нарушать
 
@@ -55,7 +56,7 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | Кошелёк | Rust/WASM-ядро подписанта, ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM | браузерная страница vault, QR, сбор подписей |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи | исполнение после timelock на цепи (Nitro не умеет двигать время) |
 | CI | `pr.yml` (+ gas snapshot gate `+5%`), `security.yml`, `e2e-devnode.yml`, `deploy-sepolia.yml`, `diff-liboqs.yml`; `cargo-stylus` и `liboqs 0.15.0` кэшируются | freeze/SBOM, мониторинг |
-| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v0.1, отчёты `week-1`, `e2e`, `security-review` (7.1) | threat model v3, фиксы 7.5, audit package |
+| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, отчёты `week-1`, `e2e`, `security-review` (7.1) | фиксы 7.5, audit package |
 | Gate 0 | 3 критерия из 6: размер, газ, стоимость вывода (на devnode) | Sepolia, два аудита, три LOI |
 
 **Числа, на которые можно ссылаться:**
@@ -159,8 +160,7 @@ start обоих bucket'ов и передавать их в `release` (или �
 
 | # | Задача | DoD и подсказки |
 |---|---|---|
-| 7.2 | **Threat model v3** | Сейчас [docs/threat-model.md](docs/threat-model.md) v0.1. Добавить гардианов, USDC-блэклист, паузу Stylus, reorg, саботаж вывода; подпись security. |
-| 7.5 | **Исправление находок ревью (7.1)** | Закрыть `F-01` (High: permissionless `requestWithdrawal` DoS), `F-02..F-04` (Medium: cross-window `release`, `uint192` cap, зависший резерв) и `F-05..F-10` (Low/CI) из [security-review.md](docs/reports/security-review.md). |
+| 7.5 | **Исправление находок ревью (7.1)** | Закрыть `F-01` (High: permissionless `requestWithdrawal` DoS — выбор варианта A/B), `F-02..F-04` (Medium: cross-window `release`, `uint192` cap, зависший резерв) и `F-05..F-10` (Low/CI) из [security-review.md](docs/reports/security-review.md). |
 | 7.3 | **Оптимизация газа** | Цель −10% к газу вывода; выполнять после `7.5` под контролем `contracts/.gas-snapshot` и `ops/ci/check_gas_snapshot.py`. |
 
 ### 4.2 Продукт (P1)
@@ -287,7 +287,7 @@ node sign.mjs --param 44 --seed <seed> --digest <digest>
 | [docs/dev-plan.md](docs/dev-plan.md) | недели 1–12, задачи, DoD, бюджет, открытые решения |
 | [docs/adr/0006-vault-architecture.md](docs/adr/0006-vault-architecture.md) | архитектура vault, policy, recovery, ERC-1271 |
 | [docs/adr/0009-fee-model.md](docs/adr/0009-fee-model.md) | механизм комиссии |
-| [docs/threat-model.md](docs/threat-model.md) | модель угроз (пока v0.1) |
+| [docs/threat-model.md](docs/threat-model.md) | модель угроз v3 (Arbitrum/Stylus, гардианы, USDC-блэклист, пауза Stylus, reorg) |
 | [contracts/src/PqVault.sol](contracts/src/PqVault.sol) | vault, policy, fee, recovery, ERC-1271 |
 | [contracts/src/interfaces/IERC1271.sol](contracts/src/interfaces/IERC1271.sol) | стандартный интерфейс ERC-1271 |
 | [contracts/src/PqPolicy.sol](contracts/src/PqPolicy.sol) | лимиты и окна |
@@ -328,15 +328,14 @@ docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
 Состояние на 15.12.2026: Phase 0 в работе; верификаторы (ACVP, fuzz и 10⁶ diff
 против liboqs), vault, policy, PqFee (механизм 0–25 bps), recovery, ERC-1271 (+ Safe),
 инварианты (1M вызовов в deep), gas snapshot gate (+5% в pr.yml), отчёт 7.1
-(docs/reports/security-review.md: 0 Critical, 1 High, 3 Medium, 6 Low),
-WASM-подписант и e2e на Nitro готовы; 86 Foundry-тестов; Gate 0 открыт (3/6),
-аудиты 0/2, LOI 0/3, Sepolia заблокирован паузой Stylus.
+(docs/reports/security-review.md: 0 Critical, 1 High, 3 Medium, 6 Low), threat model v3
+(docs/threat-model.md), WASM-подписант и e2e на Nitro готовы; 86 Foundry-тестов;
+Gate 0 открыт (3/6), аудиты 0/2, LOI 0/3, Sepolia заблокирован паузой Stylus.
 
 Следующие шаги по приоритету:
-1) 7.2 — Threat model v3 (docs/threat-model.md: гардианы, USDC-блэклист, пауза Stylus, reorg, F-01/F-04);
-2) 7.5 — исправить находки ревью F-01..F-10 (сначала выбрать вариант A/B для F-01) с регрессионными тестами;
-3) 7.3 оптимизация газа (−10% к выводу под контролем .gas-snapshot);
-4) fork-тесты реальных USDC/ARB (contracts/test/fork).
+1) 7.5 — исправить находки ревью F-01..F-10 (сначала выбрать вариант A/B для F-01) с регрессионными тестами;
+2) 7.3 — оптимизация газа (−10% к выводу под контролем .gas-snapshot);
+3) fork-тесты реальных USDC/ARB (contracts/test/fork).
 Параллельно 5.4 UI и 6.4 QR; тариф/получатель для PqFee (W-06) выбираются до запуска.
 Не начинай Phase 2 до Gate 1.
 

@@ -67,7 +67,7 @@ WASM-подписант и e2e на Nitro работают; 59 Foundry-тест�
 | [PQCC_decision_register.xlsx](PQCC_decision_register.xlsx) | 304 вопроса в 23 доменах; колонки N–Q — принятые решения | Рабочая таблица |
 | [docs/adr/](docs/adr/README.md) | ADR-0001…0009, шаблон и правила | Перед сменой курса |
 | [docs/crypto-spec.md](docs/crypto-spec.md) | Ключи, seed, домены подписи, форматы — актуально и для vault | Перед кодом |
-| [docs/threat-model.md](docs/threat-model.md) | Противники, квантовые угрозы, контрмеры (v0.1) | Перед аудитом |
+| [docs/threat-model.md](docs/threat-model.md) | Противники, квантовые угрозы, контрмеры v3 (Arbitrum + Stylus) | Утверждена к аудиту (`7.2`) |
 | [docs/toolchain.md](docs/toolchain.md) | Что установлено, версии Rust/Foundry, ограничения Windows и Stylus | Перед сборкой |
 | [docs/dev-plan.md](docs/dev-plan.md) | План разработки Phase 0–2: недели, задачи, тесты, аудит, бюджет, риски | При старте и на каждом weekly review |
 | [docs/client-journey.md](docs/client-journey.md) | Путь клиента: пять двигателей решения, где ломается воронка, вопросы для интервью | Перед интервью и пилотами |
