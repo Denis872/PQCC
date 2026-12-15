@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, e2e | ~85% | weeks 1–6 core contracts + verifier fuzz done; liboqs CI pending run; UI/QR and fork tests remain |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~50% | about 26 of 57 Phase 0 tasks closed and 3–4 partial (6.5 awaits Linux CI run); 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, e2e | ~88% | weeks 1–6 core contracts, verifier fuzz/liboqs and CI gas snapshot done; gas opt, UI/QR and fork tests remain |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~53% | about 29 of 57 Phase 0 tasks closed and 3–4 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -40,7 +40,7 @@ internal estimate, not a certified metric:
 - **Verifiers.** ML-DSA-44/65/87 on a shared Rust core, three Stylus crates,
   KAT/ACVP vectors, deterministic boundary/mutation fuzz tests (`verifier/core/tests/fuzz.rs`),
   standalone `cargo-fuzz` targets (`verifier/fuzz`), `liboqs 0.15.0` differential
-  harness + Linux CI workflow (`.github/workflows/diff-liboqs.yml`, ≥10⁶ inputs),
+  harness + Linux CI workflow (`.github/workflows/diff-liboqs.yml`, ≥10⁶ inputs passed),
   15.8–16.4 KB deployed size, measured gas 373 571 / 559 011 / 856 210 on the Nitro devnode.
 - **Vault.** ETH and ERC-20 deposits, withdrawal requests with nonce and deadline,
   2/3 ML-DSA quorum, 48-hour timelock above the per-asset threshold, guardian
@@ -58,17 +58,18 @@ internal estimate, not a certified metric:
   signatures, prepares the node the way the deploy workflow does, and runs the
   CLI and WASM signers. [Run #19](https://github.com/Denis872/PQCC/actions/runs/47695861637)
   is green.
-- **CI.** Formatting, clippy, Rust and Solidity tests, security scans, and the
-  devnode scenario; `cargo-stylus` is cached between runs.
+- **CI.** Formatting, clippy, Rust and Solidity tests, gas snapshot regression
+  gate (`contracts/.gas-snapshot`, +5% limit via `ops/ci/check_gas_snapshot.py`),
+  `liboqs` differential suite, security scans, and the devnode scenario;
+  `cargo-stylus` is cached between runs.
 
 ### Still open
 
-- **Contracts:** CI gas snapshot gate (7.4) and fork tests with real USDC/ARB.
-- **Verifier:** first Linux CI run of `diff-liboqs.yml` (≥10⁶ cases against `liboqs`),
-  and the Sepolia deployment and formal remeasurement when Stylus activations return.
+- **Contracts:** fork tests with real USDC/ARB.
+- **Verifier:** Sepolia deployment and formal remeasurement when Stylus activations return.
 - **Wallet/UI:** the browser page for deposits, requests and quorum collection,
   and the air-gapped QR flow.
-- **Security:** threat model v3, internal review, gas snapshot and the −10% gas
+- **Security:** threat model v3, internal review, and the −10% gas
   optimisation target.
 - **Gate 0:** two independent audits and three signed LOIs.
 - **Release:** freeze/SBOM/contract hashes, audit package and contest, monitoring
@@ -91,7 +92,7 @@ without three LOIs.
 | Path | Contents | Status |
 |---|---|---|
 | `contracts/` | Solidity: vault, factory, policy, fee, recovery, ERC-1271 | core contracts + 1M-call invariants working, 86 tests |
-| `verifier/` | ML-DSA core, three Stylus crates (44/65/87), fuzz & liboqs diff harnesses | working on devnode; diff CI added; Sepolia blocked |
+| `verifier/` | ML-DSA core, three Stylus crates (44/65/87), fuzz & liboqs diff harnesses | working on devnode and diff CI; Sepolia blocked |
 | `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; browser vault UI and QR pending |
 | `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |
 | `ops/` | deployment, monitoring, runbooks, repository setup | CI and deploy workflow exist; monitoring/runbooks empty |

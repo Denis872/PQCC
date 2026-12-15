@@ -10,6 +10,8 @@ one verifier per parameter set. There is no owner, no pause and no upgrade path.
 forge build --sizes
 forge fmt --check
 forge test
+forge snapshot --no-match-path "test/{invariant,fork}/*" --snap .gas-snapshot.current
+python ../ops/ci/check_gas_snapshot.py --baseline .gas-snapshot --current .gas-snapshot.current --max-regression-pct 5.0
 FOUNDRY_PROFILE=deep forge test --match-path test/invariant/PqVaultInvariant.t.sol
 ```
 

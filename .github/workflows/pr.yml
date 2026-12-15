@@ -197,6 +197,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref_name }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - uses: foundry-rs/foundry-toolchain@v1
 
       - name: Formatting
@@ -207,3 +210,12 @@ jobs:
 
       - name: Tests
         run: forge test -vvv
+
+      - name: Gas snapshot regression gate (+5% limit)
+        run: |
+          set -euo pipefail
+          forge snapshot --no-match-path "test/{invariant,fork}/*" --snap "$RUNNER_TEMP/gas-snapshot.current"
+          python ../ops/ci/check_gas_snapshot.py \
+            --baseline .gas-snapshot \
+            --current "$RUNNER_TEMP/gas-snapshot.current" \
+            --max-regression-pct 5.0
