@@ -11,6 +11,7 @@
 #   4b. advance 48 hours and execute the same request when the node supports it
 #   5. cancel  a fresh request with two of three guardian keys
 #   5b. recovery: guardians propose a new signer set, a current signer vetoes it
+#   5c. erc1271: validate an ML-DSA quorum signature and reject malformed bytes
 #   6. invariants: what the vault owes equals what it holds
 #
 # Nitro devnodes do not expose evm_increaseTime, so stage 4b is recorded as skipped
@@ -202,6 +203,19 @@ stage recovery-veto "$(send_json "$VAULT" "vetoRecovery(uint256,bytes,bytes)" "$
 recovery_state=$(cast call "$VAULT" "getRecovery(uint256)((bytes32,uint8,uint64,bool,bool))" \
   "$recovery_id" --rpc-url "$RPC_URL")
 case "$recovery_state" in *true*) ;; *) echo "the recovery was not vetoed"; exit 1;; esac
+
+echo "== stage 5c: ERC-1271 signature check"
+erc_hash="0x$(printf '11%.0s' {1..32})"
+erc_digest=$(cast call "$VAULT" "erc1271Digest(bytes32)(bytes32)" "$erc_hash" --rpc-url "$RPC_URL")
+e1=$(sign "$(seed_for 1)" "$erc_digest"); e2=$(sign "$(seed_for 2)" "$erc_digest")
+erc_sig=$(cast abi-encode "f(bytes[],bytes[])" \
+  "[$(field "$e1" public_key),$(field "$e2" public_key)]" \
+  "[$(field "$e1" signature),$(field "$e2" signature)]")
+erc_res=$(cast call "$VAULT" "isValidSignature(bytes32,bytes)(bytes4)" "$erc_hash" "$erc_sig" --rpc-url "$RPC_URL")
+[ "$erc_res" = "0x1626ba7e" ] || { echo "ERC-1271 check failed: $erc_res"; exit 1; }
+bad_erc_res=$(cast call "$VAULT" "isValidSignature(bytes32,bytes)(bytes4)" "$erc_hash" "0x1234" --rpc-url "$RPC_URL")
+[ "$bad_erc_res" = "0xffffffff" ] || { echo "ERC-1271 accepted malformed input: $bad_erc_res"; exit 1; }
+echo "erc1271: valid=$erc_res malformed=$bad_erc_res"
 
 echo "== stage 6: invariants"
 balance=$(cast call "$VAULT" "balanceOf(address)(uint256)" "$ZERO_ASSET" --rpc-url "$RPC_URL" | awk '{print $1}')

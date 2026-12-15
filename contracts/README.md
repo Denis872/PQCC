@@ -54,8 +54,10 @@ how signatures drift out of sync with the contract.
 
 Implemented: deposits (native and allowlisted ERC-20, fee-on-transfer rejected),
 withdrawal requests, quorum execution, per-asset timelock thresholds, guardian
-cancellation, deterministic deployment.
+cancellation, per-asset spend limits (`PqPolicy`), guardian recovery with owner veto,
+deterministic deployment (`PqVaultFactory`), and ERC-1271 signature validation
+(`isValidSignature` over `erc1271Digest(hash)`, encoding `abi.encode(publicKeys, signatures)`).
 
-Planned: ERC-1271, policy limits (week 5), recovery (week 6), fee accrual (week 5).
+Planned: `PqFee` fee accrual (week 5), Foundry invariant suite (week 6), fork tests.
 The reasoning is in [docs/adr/0006-vault-architecture.md](../docs/adr/0006-vault-architecture.md)
 and the three decision records it points to.

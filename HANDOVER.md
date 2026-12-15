@@ -1,6 +1,6 @@
 # HANDOVER — состояние проекта и следующие шаги
 
-**Обновлено:** 14 декабря 2026
+**Обновлено:** 15 декабря 2026
 **Для:** следующей модели или разработчика, который продолжает работу
 **Сначала прочитать:** этот файл, [GOAL.md](GOAL.md), [docs/dev-plan.md](docs/dev-plan.md) §5,
 [docs/adr/0006-vault-architecture.md](docs/adr/0006-vault-architecture.md),
@@ -14,13 +14,13 @@
   разрешает только кворум подписей ML-DSA (FIPS 204), проверяемых Stylus-контрактом
   на Rust. Ключи у клиента, у команды нет административного доступа.
 - **Сейчас:** Phase 0 в работе. Ядро v1 работает end-to-end на Nitro devnode:
-  три верификатора, vault с лимитами и guardian recovery, WASM-подписант, e2e.
-- **Оценка:** v1 engineering — около **70–75%**, Phase 0 / Gate 0 — около **40%**,
+  три верификатора, vault с лимитами, guardian recovery и ERC-1271, WASM-подписант, e2e.
+- **Оценка:** v1 engineering — около **75%**, Phase 0 / Gate 0 — около **40–45%**,
   публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
   [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
 - **Главный блокер:** не код, а **два аудита**, **три LOI** и заблокированный
   Sepolia-деплой (пауза Stylus-активаций).
-- **Следующие шаги по коду:** 5.2 ERC-1271 + Safe, 6.2 инварианты, 5.3 `PqFee`,
+- **Следующие шаги по коду:** 6.2 инварианты, 5.3 `PqFee`,
   затем 6.3/6.5 fuzz и liboqs; UI/QR идут параллельно.
 
 ## 1. Границы, которые нельзя нарушать
@@ -47,7 +47,7 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | Слой | Что уже есть | Чего ещё нет |
 |---|---|---|
 | Верификатор | ML-DSA-44/65/87 на общем Rust-ядре, три Stylus-крейта, KAT/ACVP, размер 15 763 / 16 282 / 16 428 Б, газ 373 571 / 559 011 / 856 210 на devnode | Sepolia-деплой и формальный перезамер; fuzz; diff против liboqs |
-| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`; депозиты ETH/ERC-20, вывод 2/3, timelock, гардианы, лимиты, recovery | ERC-1271/Safe, `PqFee`, инвариант-тесты, fork-тесты |
+| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `IERC1271`; депозиты ETH/ERC-20, вывод 2/3, timelock, гардианы, лимиты, recovery, ERC-1271 (`isValidSignature` + Safe) | `PqFee`, инвариант-тесты, fork-тесты |
 | Кошелёк | Rust/WASM-ядро подписанта, ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM | браузерная страница vault, QR, сбор подписей |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи | исполнение после timelock на цепи (Nitro не умеет двигать время) |
 | CI | `pr.yml`, `security.yml`, `e2e-devnode.yml`, `deploy-sepolia.yml`; `cargo-stylus` кэшируется | gas snapshot gate, freeze/SBOM, мониторинг |
@@ -56,11 +56,11 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 
 **Числа, на которые можно ссылаться:**
 
-- `forge test`: **59 тестов** (16 policy + 27 vault + 15 recovery + 1 scenario).
+- `forge test`: **73 теста** (16 policy + 27 vault + 15 recovery + 14 ERC-1271/Safe + 1 scenario).
 - E2E, run #18/#19: исполнение платежа 804 096 газа, отмена 778 377,
   `recovery-init` 816 172, `recovery-veto` 390 795; из них 373 571 — проверка
   ML-DSA-44, остальное — состояние хранилища. До прогрева кэша было 62.2M/62.1M.
-- `PqVault` runtime 8 192 Б, initcode 12 885 Б; `PqVaultFactory` 14 336 Б;
+- `PqVault` runtime 9 490 Б, initcode 14 190 Б; `PqVaultFactory` 15 641 Б;
   лимит 24 576 Б соблюдён.
 - `cargo-stylus` в CI кэшируется; e2e run #19 занял 1 мин 48 с вместо 5:42.
 
@@ -92,8 +92,14 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 - **Policy:** лимиты на транзакцию, 24 часа и 30 дней, по активам, immutable;
   окна — фиксированные bucket'ы, не rolling. Конструктор требует ненулевые
   лимиты, `txLimit * 2 <= dailyLimit`, `dailyLimit <= monthlyLimit`.
+- **ERC-1271:** `isValidSignature(bytes32 hash, bytes signature)` проверяет
+  кворум текущих подписантов над `erc1271Digest(hash)` (`DOMAIN_ERC1271`,
+  `block.chainid`, `address(this)`, `hash`); `signature` кодируется как
+  `abi.encode(bytes[] publicKeys, bytes[] signatures)`. На битом вводе или
+  провале кворума возвращает `0xffffffff`, не ревертит.
 - **Тесты:** `contracts/test/PqVault.t.sol` (27),
   `contracts/test/PqRecovery.t.sol` (15), `contracts/test/PqPolicy.t.sol` (16),
+  `contracts/test/PqErc1271.t.sol` (14, включая интеграцию с Safe),
   `contracts/test/Scenario.t.sol` (1 сквозной сценарий с veto и успешным recovery).
 
 **Известное ограничение policy, которое стоит пересмотреть до аудита:**
@@ -123,6 +129,8 @@ start обоих bucket'ов и передавать их в `release` (или �
   поэтому записывается `skipped: no time travel`, а путь после `vm.warp`
   покрывает Foundry-сценарий;
 - stage 5b: реальный recovery-init и owner veto через настоящий верификатор;
+- stage 5c: проверка `isValidSignature` по ERC-1271 (`0x1626ba7e` / `0xffffffff`)
+  через настоящий верификатор;
 - деплой vault идёт с `--gas-limit 100000000`: на devnode L1 base fee 50 gwei
   против 0.1 gwei L2, и 6.6–14 КБ initcode требует десятков миллионов газа
   poster-cost. **Не снижать лимит до 8M** — это уже ломало сценарий.
@@ -133,7 +141,6 @@ start обоих bucket'ов и передавать их в `release` (или �
 
 | # | Задача | DoD и подсказки |
 |---|---|---|
-| 5.2 | **ERC-1271 + Safe** | `isValidSignature(bytes32,bytes)` с отдельным доменом (см. ADR-0006 §6), проверка того же кворума тем же верификатором; тест с Safe. Сейчас функции нет. |
 | 6.2 | **Инвариант-тесты** | `contracts/test/invariant/` пуст. Нужны handler'ы и инварианты: `sum(balances) == token.balanceOf(vault)`, нет вывода без кворума, timelock не обходится, nonce монотонен, выполненные/отменённые заявки не повторяются, recovery не двигает средства. Цель — ≥10⁶ вызовов без провала. |
 | 5.3 | **`PqFee`** | Механизм уже описан в [ADR-0009](docs/adr/0009-fee-model.md): pro-rata `balance × rate × elapsed / year`, списание при выводе, ставка 0–25 bps и получатель immutable, комиссия никогда не блокирует вывод. Нужны тесты: 10 bps за год = 0.1% ±1 wei; пустой баланс не ревертит; `feeRateBps > 25` отклоняется. Ставка и получатель ещё не выбраны. |
 | 6.3 | **Fuzz верификатора** | Мусорные `pk`/`sig`, граничные длины; только `false`, без паник. `cargo-fuzz`/proptest; отдельного таргета сейчас нет. |
@@ -196,7 +203,7 @@ W-06 в реестре остаётся в работе.
 ```powershell
 # Контракты (Windows/Linux, Foundry)
 cd contracts
-forge test                 # 59 тестов
+forge test                 # 73 теста
 forge fmt --check
 forge build --sizes
 
@@ -263,12 +270,14 @@ node sign.mjs --param 44 --seed <seed> --digest <digest>
 | [docs/adr/0006-vault-architecture.md](docs/adr/0006-vault-architecture.md) | архитектура vault, policy, recovery, ERC-1271 |
 | [docs/adr/0009-fee-model.md](docs/adr/0009-fee-model.md) | механизм комиссии |
 | [docs/threat-model.md](docs/threat-model.md) | модель угроз (пока v0.1) |
-| [contracts/src/PqVault.sol](contracts/src/PqVault.sol) | vault, policy, recovery |
+| [contracts/src/PqVault.sol](contracts/src/PqVault.sol) | vault, policy, recovery, ERC-1271 |
+| [contracts/src/interfaces/IERC1271.sol](contracts/src/interfaces/IERC1271.sol) | стандартный интерфейс ERC-1271 |
 | [contracts/src/PqPolicy.sol](contracts/src/PqPolicy.sol) | лимиты и окна |
 | [contracts/src/PqVaultFactory.sol](contracts/src/PqVaultFactory.sol) | CREATE2 и Config |
 | [contracts/test/PqVault.t.sol](contracts/test/PqVault.t.sol) | 27 vault-тестов |
 | [contracts/test/PqRecovery.t.sol](contracts/test/PqRecovery.t.sol) | 15 recovery-тестов |
 | [contracts/test/PqPolicy.t.sol](contracts/test/PqPolicy.t.sol) | 16 policy-тестов, включая месячное окно |
+| [contracts/test/PqErc1271.t.sol](contracts/test/PqErc1271.t.sol) | 14 тестов ERC-1271 и интеграции с Safe |
 | [contracts/test/Scenario.t.sol](contracts/test/Scenario.t.sol) | сквозной сценарий с policy, recovery, veto |
 | [ops/e2e/devnode.sh](ops/e2e/devnode.sh) | сценарий Nitro devnode |
 | [.github/workflows/e2e-devnode.yml](.github/workflows/e2e-devnode.yml) | CI сценария |
@@ -287,16 +296,15 @@ docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
 (Stylus-верификатор ML-DSA, Solidity-vault). Цель и границы — в GOAL.md:
 никакого токена, кастоди, owner/pause/proxy, обещаний доходности.
 
-Состояние на 14.12.2026: Phase 0 в работе; верификаторы, vault, policy,
-recovery, WASM-подписант и e2e на Nitro работают; 59 Foundry-тестов;
-Gate 0 открыт (3/6), аудиты 0/2, LOI 0/3, Sepolia заблокирован паузой Stylus.
+Состояние на 15.12.2026: Phase 0 в работе; верификаторы, vault, policy,
+recovery, ERC-1271 (+ Safe), WASM-подписант и e2e на Nitro работают;
+73 Foundry-теста; Gate 0 открыт (3/6), аудиты 0/2, LOI 0/3, Sepolia заблокирован паузой Stylus.
 
 Следующие шаги по приоритету:
-1) 5.2 ERC-1271 + Safe;
-2) 6.2 инвариант-тесты (contracts/test/invariant);
-3) 5.3 PqFee по ADR-0009 (ставка/получатель ещё не выбраны);
-4) 6.3 fuzz верификатора и 6.5 diff против liboqs;
-5) 7.1/7.2/7.4 — ревью, threat model v3, gas snapshot.
+1) 6.2 инвариант-тесты (contracts/test/invariant);
+2) 5.3 PqFee по ADR-0009 (ставка/получатель ещё не выбраны);
+3) 6.3 fuzz верификатора и 6.5 diff против liboqs;
+4) 7.1/7.2/7.4 — ревью, threat model v3, gas snapshot.
 Параллельно 5.4 UI и 6.4 QR. Не начинай Phase 2 до Gate 1.
 
 Решения фиксируй в реестре и ADR; на каждую находку/фикс — тест.

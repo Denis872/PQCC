@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity 0.8.28;
 
+import {IERC1271} from "./interfaces/IERC1271.sol";
 import {IPqVerifier} from "./interfaces/IPqVerifier.sol";
 import {PqPolicy} from "./PqPolicy.sol";
 
@@ -9,7 +10,7 @@ import {PqPolicy} from "./PqPolicy.sol";
 ///         signatures verified by an immutable Stylus contract.
 /// @dev There is no owner, no pause, no upgrade path and no function that moves funds
 ///      without a quorum. See docs/adr/0006..0009 for the reasoning.
-contract PqVault {
+contract PqVault is IERC1271 {
     /// @notice Timelock applied to withdrawals above the per-asset threshold.
     uint256 public constant TIMELOCK = 48 hours;
 
@@ -21,6 +22,10 @@ contract PqVault {
     bytes32 public constant DOMAIN_CANCEL = keccak256("PQCC/v1/cancel");
     bytes32 public constant DOMAIN_RECOVERY = keccak256("PQCC/v1/recovery");
     bytes32 public constant DOMAIN_RECOVERY_VETO = keccak256("PQCC/v1/recovery-veto");
+    bytes32 public constant DOMAIN_ERC1271 = keccak256("PQCC/v1/erc1271");
+
+    bytes4 private constant _ERC1271_MAGIC = IERC1271.isValidSignature.selector;
+    bytes4 private constant _ERC1271_INVALID = 0xffffffff;
 
     /// @notice Native asset marker.
     address public constant ETH = address(0);
@@ -301,6 +306,14 @@ contract PqVault {
         emit RecoveryExecuted(id, recovery.newSignersHash, recovery.newThreshold);
     }
 
+    /// @notice Validates an ERC-1271 signature against the current signer quorum.
+    /// @dev Expects `signature` to be `abi.encode(bytes[] publicKeys, bytes[] signatures)` over
+    ///      `erc1271Digest(hash)`. Returns `0xffffffff` on malformed input or failed quorum
+    ///      instead of reverting, matching EIP-1271 and Safe contract-signature checks.
+    function isValidSignature(bytes32 hash, bytes calldata signature) external view returns (bytes4) {
+        return _verifyEncodedQuorum(erc1271Digest(hash), signature) ? _ERC1271_MAGIC : _ERC1271_INVALID;
+    }
+
     /// @notice Digest the signers authorize for a request.
     function digestFor(uint256 id) public view returns (bytes32) {
         Request storage request = _requests[id];
@@ -337,6 +350,13 @@ contract PqVault {
         return keccak256(abi.encode(DOMAIN_RECOVERY_VETO, block.chainid, address(this), id));
     }
 
+    /// @notice Digest the signers authorize for an ERC-1271 signature check.
+    /// @dev Wraps `hash` with the chain, vault address and a distinct domain tag so an
+    ///      ERC-1271 signature cannot replay as a withdrawal, cancellation or recovery.
+    function erc1271Digest(bytes32 hash) public view returns (bytes32) {
+        return keccak256(abi.encode(DOMAIN_ERC1271, block.chainid, address(this), hash));
+    }
+
     /// @notice Full recovery data.
     function getRecovery(uint256 id) external view returns (Recovery memory) {
         return _recoveries[id];
@@ -361,6 +381,13 @@ contract PqVault {
         return keccak256(abi.encode(DOMAIN_RECOVERY, block.chainid, address(this), id, newSignersHash, newThreshold));
     }
 
+    enum SignerCheck {
+        Valid,
+        NotSigner,
+        DuplicateKey,
+        BadSignature
+    }
+
     function _checkQuorum(
         bytes32[] storage hashes,
         uint8 required,
@@ -372,14 +399,90 @@ contract PqVault {
         if (publicKeys.length < required) revert QuorumNotMet();
 
         IPqVerifier verifier_ = IPqVerifier(verifier);
+        bytes32[] memory seen = new bytes32[](publicKeys.length);
         for (uint256 i; i < publicKeys.length; ++i) {
-            bytes32 hash = keccak256(publicKeys[i]);
-            if (!_contains(hashes, hash)) revert NotSigner();
-            for (uint256 j; j < i; ++j) {
-                if (keccak256(publicKeys[j]) == hash) revert DuplicateKey();
-            }
-            if (!verifier_.verify(publicKeys[i], signatures[i], digest)) revert BadSignature();
+            (SignerCheck status, bytes32 pkHash) =
+                _verifySignerEntry(verifier_, hashes, seen, i, publicKeys[i], signatures[i], digest);
+            if (status == SignerCheck.NotSigner) revert NotSigner();
+            if (status == SignerCheck.DuplicateKey) revert DuplicateKey();
+            if (status == SignerCheck.BadSignature) revert BadSignature();
+            seen[i] = pkHash;
         }
+    }
+
+    function _verifyEncodedQuorum(bytes32 digest, bytes calldata encoded) private view returns (bool) {
+        if (encoded.length < 64) return false;
+
+        uint256 pksOffset = _readWord(encoded, 0);
+        uint256 sigsOffset = _readWord(encoded, 32);
+
+        (bool pksOk, uint256 count, uint256 pksHeads) = _arrayMeta(encoded, pksOffset);
+        (bool sigsOk, uint256 sigsCount, uint256 sigsHeads) = _arrayMeta(encoded, sigsOffset);
+        if (!pksOk || !sigsOk || count != sigsCount || count < threshold || count > _signers.length) {
+            return false;
+        }
+
+        IPqVerifier verifier_ = IPqVerifier(verifier);
+        bytes32[] memory seen = new bytes32[](count);
+        for (uint256 i; i < count; ++i) {
+            (bool pkOk, bytes calldata pk) = _readSlice(encoded, pksHeads, i);
+            (bool sigOk, bytes calldata sig) = _readSlice(encoded, sigsHeads, i);
+            if (!pkOk || !sigOk) return false;
+
+            (SignerCheck status, bytes32 pkHash) = _verifySignerEntry(verifier_, _signers, seen, i, pk, sig, digest);
+            if (status != SignerCheck.Valid) return false;
+            seen[i] = pkHash;
+        }
+
+        return true;
+    }
+
+    function _verifySignerEntry(
+        IPqVerifier verifier_,
+        bytes32[] storage hashes,
+        bytes32[] memory seen,
+        uint256 seenCount,
+        bytes calldata pk,
+        bytes calldata sig,
+        bytes32 digest
+    ) private view returns (SignerCheck status, bytes32 pkHash) {
+        pkHash = keccak256(pk);
+        if (!_contains(hashes, pkHash)) return (SignerCheck.NotSigner, pkHash);
+        for (uint256 j; j < seenCount; ++j) {
+            if (seen[j] == pkHash) return (SignerCheck.DuplicateKey, pkHash);
+        }
+        if (!verifier_.verify(pk, sig, digest)) return (SignerCheck.BadSignature, pkHash);
+        return (SignerCheck.Valid, pkHash);
+    }
+
+    function _arrayMeta(bytes calldata data, uint256 offset)
+        private
+        pure
+        returns (bool ok, uint256 count, uint256 heads)
+    {
+        if (offset > data.length || data.length - offset < 32) return (false, 0, 0);
+        count = _readWord(data, offset);
+        heads = offset + 32;
+        if (count > (data.length - heads) / 32) return (false, 0, 0);
+        return (true, count, heads);
+    }
+
+    function _readSlice(bytes calldata data, uint256 heads, uint256 index)
+        private
+        pure
+        returns (bool ok, bytes calldata slice)
+    {
+        uint256 rel = _readWord(data, heads + index * 32);
+        if (rel > data.length - heads || data.length - heads - rel < 32) return (false, data[0:0]);
+        uint256 pos = heads + rel;
+        uint256 len = _readWord(data, pos);
+        uint256 start = pos + 32;
+        if (len > data.length - start) return (false, data[0:0]);
+        return (true, data[start:start + len]);
+    }
+
+    function _readWord(bytes calldata data, uint256 offset) private pure returns (uint256) {
+        return abi.decode(data[offset:offset + 32], (uint256));
     }
 
     function _contains(bytes32[] storage hashes, bytes32 hash) private view returns (bool) {
