@@ -54,7 +54,7 @@ sig      = ML-DSA.Sign(sk, M = sig_root, ctx = ctx_tag || u64be(chain_id), rnd =
 ```
 
 - `rnd = 0^32` — детерминированная подпись. Причина: провал RNG или повтор nonce в решётчатых схемах приводит к восстановлению ключа. Детерминизм убирает целый класс атак.
-- `ctx_tag` — до 32 байт ASCII: `"tx"`, `"vote"`, `"proposal"`, `"checkpoint"`, `"addr"`, `"userop"`, `"vault"` (авторизация в хранилище на Arbitrum: вывод, отмена, recovery, вето и ERC-1271; `chain_id` и адрес хранилища там связаны внутри 32-байтового digest под отдельными доменами `PQCC/v1/*`, а не в `ctx`).
+- `ctx_tag` — до 32 байт ASCII: `"tx"`, `"vote"`, `"proposal"`, `"checkpoint"`, `"addr"`, `"userop"`, `"vault"` (авторизация в хранилище на Arbitrum: вывод, отмена, recovery, вето, прямая ротация подписантов `rotateSigners` с `rotationNonce` и ERC-1271; `chain_id` и адрес хранилища связаны внутри 32-байтового digest под доменами `PQCC/v1/request`, `PQCC/v1/vault`, `PQCC/v1/cancel`, `PQCC/v1/recovery`, `PQCC/v1/recovery-veto`, `PQCC/v1/rotate`, `PQCC/v1/erc1271`, а не в `ctx`).
 - Разделение по `ctx` и `chain_id` обязательно: подпись голоса валидатора не должна быть валидной транзакцией, и наоборот.
 - Верификация: проверить `scheme_id` в реестре, длину pk/sig (ровно по таблице), затем `ML-DSA.Verify`.
 

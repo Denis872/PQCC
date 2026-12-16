@@ -23,8 +23,8 @@ internal estimate, not a certified metric:
 
 | Area | Progress | Notes |
 |---|---:|---|
-| v1 engineering: contracts, verifier, signer, UI, QR, freeze, ops | ~100% | core v1 engineering, Vault UI (`5.4`), Air-Gap QR (`6.4`), reproducible build/SBOM (`8.1`), audit package (`8.2`), boundaries page (`8.5`), monitoring (`9.2`), 10 runbooks (`9.3`), and deploy script/multisig (`9.4`) ready |
-| Phase 0 / Gate 0: engineering + audit + design partners | ~70% | about 36 of 57 Phase 0 tasks closed and 8 partial; 3 of 6 Gate 0 criteria |
+| v1 engineering: contracts, verifier, signer, UI, QR, freeze, ops | ~100% | core v1 engineering, Vault UI (`5.4`), Air-Gap QR (`6.4`), reproducible build/SBOM (`8.1`), audit package (`8.2`), boundaries page (`8.5`), monitoring (`9.2`), 10 runbooks (`9.3`), deploy/verification (`9.4`), and audit fixes + re-audit delta (`10.1–10.3`) ready |
+| Phase 0 / Gate 0: engineering + audit + design partners | ~76% | about 39 of 57 Phase 0 tasks closed and 9 partial; 3 of 6 Gate 0 criteria |
 | Public launch | 0% | Gate 0 is open |
 | Phase 1/2 and own L1 | not started | only after their gates |
 
@@ -85,12 +85,11 @@ internal estimate, not a certified metric:
 ### Still open
 
 - **Verifier:** Sepolia deployment and formal remeasurement when Stylus activations return.
-- **Security:** [internal security review](docs/reports/security-review.md)
-  (0 Critical; all 10 findings from v1 closed or mitigated in `7.5`),
-  [threat model v3](docs/threat-model.md) and [gas optimisation (`7.3`)](docs/reports/gas-optimization.md)
-  (−20.3% combined withdrawal median, −15% on end-to-end withdrawal tests) are complete.
-- **Gate 0:** two independent audits and three signed LOIs; final `v1.0.0-rc1` tag push and legal counsel review on [site/boundaries.html](site/boundaries.html).
-- **Ops & Launch (`Gate 0`):** live partner incident rehearsal (`11.3`), signed `v1.0.0-rc1` freeze (`8.1`), 2 external audits (`8.3`), 3 LOIs (`8.4`), and the Arbitrum One launch with limits.
+- **Security & Re-Audit Prep (`7.x` / `10.x`):** [internal security review](docs/reports/security-review.md)
+  (0 Critical; `F-01`..`F-10` closed/mitigated in `7.5`), [threat model v3](docs/threat-model.md),
+  [gas optimisation (`7.3`)](docs/reports/gas-optimization.md) (−20.3% combined withdrawal median, −15% on end-to-end withdrawal tests),
+  plus remediation of audit findings `H-01`..`I-01` (`5d47e8b`: quorum `rotateSigners`, `MAX_REQUEST_TTL = 30 days`, deposit reentrancy lock, strict `parameter_set()` checks, fail-closed UI/QR ERC-1271 hardening, `zeroize`) and the re-audit delta report ([docs/reports/re-audit-delta.md](docs/reports/re-audit-delta.md)).
+- **Gate 0 & Re-audit:** delta re-audit (`11.1`) and report publication (`11.2`), legal counsel review on [site/boundaries.html](site/boundaries.html) (`8.5`), three signed LOIs (`8.4`), Sepolia deploy & partner dress rehearsal (`2.1`, `11.3`), and Arbitrum One launch with `$1M` / `$100k/day` caps (`12.x`).
 - **Phase 2:** M-of-N v2, policy engine, further integrations.
 
 The critical path is no longer the contract code: it is the audits and the LOIs.
@@ -108,7 +107,7 @@ without three LOIs.
 
 | Path | Contents | Status |
 |---|---|---|
-| `contracts/` | Solidity: vault, factory, policy, fee, recovery, ERC-1271 | core contracts, 1M-call invariants & Arbitrum fork tests, 105 tests |
+| `contracts/` | Solidity: vault, factory, policy, fee, recovery, rotation, ERC-1271 | core contracts, `rotateSigners`, 1M-call invariants & Arbitrum fork tests, 109 tests (`102` in `.gas-snapshot`) |
 | `verifier/` | ML-DSA core, three Stylus crates (44/65/87), fuzz & liboqs diff harnesses | working on devnode and diff CI; Sepolia blocked |
 | `wallet/` | Rust/WASM signer core, ABI smoke test, demo page | signer working; UI (`site/vault.html`) and Air-Gap QR (`site/airgap.html`) integrated |
 | `e2e/` | end-to-end reports and scenario documentation | devnode scenario working |

@@ -20,12 +20,12 @@
   отчёт внутреннего security-ревью ([security-review.md](docs/reports/security-review.md): 0 Critical, все `F-01`..`F-10` закрыты/смягчены в `7.5`),
   отчёт оптимизации газа ([gas-optimization.md](docs/reports/gas-optimization.md): −20.27% к медиане `request + execute` в `7.3`)
   и утверждённая [модель угроз v3](docs/threat-model.md).
-- **Оценка:** v1 engineering — около **100%** (код, UI, QR, воспроизводимая сборка, аудит-пакет и контур эксплуатации готовы), Phase 0 / Gate 0 — около **70%** (`36` закрыты, `8` в статусе partial из 57),
+- **Оценка:** v1 engineering — около **100%** (код, фиксы аудита `5d47e8b`, дельта `10.3`, UI, QR, воспроизводимая сборка, аудит-пакет и контур эксплуатации готовы), Phase 0 / Gate 0 — около **76%** (`39` закрыты, `9` в статусе partial из 57),
   публичный запуск — **0%** (Gate 0 открыт). Это оценка по задачам
   [docs/dev-plan.md](docs/dev-plan.md), не сертифицированная метрика.
-- **Главный блокер:** не код, а **два аудита**, **три LOI**
-  и заблокированный Sepolia-деплой (пауза Stylus-активаций).
-- **Следующие шаги:** подпись тега `v1.0.0-rc1` и прогон `freeze.yml` (`8.1`), юр-ревью [site/boundaries.html](site/boundaries.html) (`8.5`), старт 2 внешних аудитов (`8.3`), репетиция runbooks с партнёрами (`11.3`) и сбор 3 LOI (`8.4`).
+- **Главный блокер:** финализация **ре-аудита** (`11.1`), **три LOI** (`8.4`),
+  юр-ревью (`8.5`) и заблокированный Sepolia-деплой (пауза Stylus-активаций).
+- **Следующие шаги:** прогон `freeze.yml` по релизному тегу (`8.1`), ре-аудит дельты (`11.1`) и публикация отчётов (`11.2`), юр-ревью [site/boundaries.html](site/boundaries.html) (`8.5`), репетиция runbooks с партнёрами (`11.3`), сбор 3 LOI (`8.4`) и деплой на Sepolia (`2.1`) → Arbitrum One (`12.x`).
 
 ## 1. Границы, которые нельзя нарушать
 
@@ -51,18 +51,18 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | Слой | Что уже есть | Чего ещё нет |
 |---|---|---|
 | Верификатор | ML-DSA-44/65/87 на общем Rust-ядре, три Stylus-крейта, KAT/ACVP, fuzz/mutation (`core/tests/fuzz.rs`), изолированные `fuzz/` и `diff-liboqs/` (прогон `diff-liboqs.yml` на Linux CI зелёный), размер 15 763 / 16 282 / 16 428 Б, газ 373 571 / 559 011 / 856 210 на devnode | Sepolia-деплой и формальный перезамер |
-| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, авторизованный вывод 2/3, timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps, recovery, ERC-1271 (`0x1626ba7e` + Safe `0x20c13b0b`), инварианты (1M вызовов в `deep`), оптимизация газа `7.3`, **Arbitrum One fork-тесты** (USDC/ARB/Safe v1.4.1/blacklist), `contracts/.gas-snapshot` (98 тестов) | — (ядро + fork готовы) |
+| Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20 (`_locked`), авторизованный вывод 2/3 (`MAX_REQUEST_TTL = 30 days`), timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps (`feeRecipient != vault`), `rotateSigners`, recovery, ERC-1271 (`0x1626ba7e` + Safe `0x20c13b0b`), инварианты (1M вызовов в `deep`), оптимизация газа `7.3`, фиксы `5d47e8b`, **Arbitrum One fork-тесты**, `contracts/.gas-snapshot` (102 теста) | — (ядро + форк + фиксы готовы) |
 | Кошелёк и UI | Rust/WASM-ядро подписанта (`pq_zeroize`, zero clippy warnings), ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM; консоль vault [site/vault.html](site/vault.html) (`5.4`); офлайн air-gap подписант [site/airgap.html](site/airgap.html) и замеры QR (`6.4`: Base45 `12` кадров для `44` / `17–22` для `87` + `.json` fallback в [airgap-qr.md](docs/reports/airgap-qr.md)) | — (инженерная часть закрыта) |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи (`devnode.sh` обновлён под `requestDigest` для `F-01`) | исполнение после timelock на цепи (Nitro не умеет двигать время) |
 | CI | `pr.yml` (+ gas snapshot gate `+5%`, `wallet`, `site/tests/verify*.mjs`, `ops/monitoring/monitor.test.mjs`, `ops/deploy/verify_deployment.test.mjs`), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `fork.yml`, `deploy-sepolia.yml`, `diff-liboqs.yml`, `freeze.yml` (`8.1` cross-runner SHA-256 + CycloneDX SBOM) | мониторинг и post-deploy check готовы, ждут боевого деплоя |
-| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, [audit-package.md](docs/audit-package.md) (`8.2`), [site/boundaries.html](site/boundaries.html) (`8.5`), [ops/monitoring/](ops/monitoring/README.md) (`9.2`), [ops/runbooks/](ops/runbooks/README.md) (`9.3`), [ops/deploy/](ops/deploy/README.md) (`9.4`), [gate-0.md](docs/gates/gate-0.md) (`11.4`/`12.5`), отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `gas-optimization` (`7.3`), `airgap-qr` (`6.4`) | юр-ревью, репетиция и отправка аудиторам |
+| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, [audit-package.md](docs/audit-package.md) (`8.2`), [site/boundaries.html](site/boundaries.html) (`8.5`), [ops/monitoring/](ops/monitoring/README.md) (`9.2`), [ops/runbooks/](ops/runbooks/README.md) (`9.3`), [ops/deploy/](ops/deploy/README.md) (`9.4`), [gate-0.md](docs/gates/gate-0.md) (`11.4`/`12.5`), отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `re-audit-delta` (`10.3`), `gas-optimization` (`7.3`), `airgap-qr` (`6.4`) | юр-ревью, репетиция и ре-аудит |
 | Gate 0 | 3 критерия из 6: размер, газ, стоимость вывода (на devnode) | Sepolia, два аудита, три LOI |
 
 **Числа, на которые можно ссылаться:**
 
-- `forge test`: **105 тестов** (19 policy + 32 vault + 16 recovery + 16 ERC-1271/Safe + 14 fee + 1 scenario + 1 stateful invariant + 6 Arbitrum One fork-тестов, пропускаемых без `ARBITRUM_ONE_RPC_URL`).
-- E2E, run #18/#19: исполнение платежа 804 096 газа, отмена 778 377,
-  `recovery-init` 816 172, `recovery-veto` 390 795; из них 373 571 — проверка
+- `forge test`: **109 тестов** (19 policy + 34 vault + 17 recovery + 16 ERC-1271/Safe + 15 fee + 1 scenario + 1 stateful invariant + 6 Arbitrum One fork-тестов, пропускаемых без `ARBITRUM_ONE_RPC_URL`).
+- E2E (devnode после `5d47e8b` / `ea01611`, `deployments/e2e-devnode.json`): `execute-payment` **799 892** газа, `cancel` **773 339**,
+  `recovery-init` **815 689**, `recovery-veto` **393 249**; из них 373 571 — проверка
   ML-DSA-44, остальное — состояние хранилища. До прогрева кэша было 62.2M/62.1M.
 - `PqVault` runtime **12 976 Б**, initcode **20 470 Б**; `PqVaultFactory` runtime **22 120 Б** (запас **2 456 Б** до лимита 24 576 Б).
 - Оптимизация `7.3`: `test_withdraw_executes_with_quorum` `372 763` (−15.00%), `test_withdrawal_below_threshold_has_no_timelock` `361 382` (−15.41%).
@@ -83,27 +83,29 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
   immutable и доступны через `vault.policy()` и `vault.fee()`.
 - **`PqFee`:** pro-rata начисление `balance * feeRateBps * elapsed / (10_000 * 365 days)`
   (0–25 bps, `feeRateBps > 25` отклоняется фабрикой и конструктором `PqFee`;
-  при ставке `> 0` требуется ненулевой `feeRecipient`). Начисление фиксируется до
+  при ставке `> 0` требуется ненулевой `feeRecipient != vault`). Начисление фиксируется до
   изменения баланса при депозитах и списывается при `executeWithdrawal`: при
   нехватке свободного остатка комиссия корректирует выплату или уходит в
   `claimableFee[asset]` при отказе получателя, никогда не блокируя вывод.
 - **`requestWithdrawal`** проверяет подпись одного текущего подписанта над
   `requestDigest(...)` (`DOMAIN_REQUEST`), запрещает `to == address(0)` и
-  `to == address(this)`, требует `deadline > executeAfter` и вызывает
+  `to == address(this)`, требует `deadline > executeAfter` и `deadline <= block.timestamp + MAX_REQUEST_TTL` (`30 days`), а также вызывает
   `policy.reserve(asset, amount)`, сохраняя `(dailyStart, monthlyStart)` в заявке.
   **`cancelWithdrawal`** (кворум гардианов) и **`expireWithdrawal`**
   (permissionless после `deadline`) возвращают резерв через
   `policy.release(asset, amount, dailyStart, monthlyStart)`, откатывая только
-  совпадающий активный бакет. Исполнение бюджет не возвращает.
+  совпадающий активный бакет. Исполнение бюджет не возвращает (`WithdrawalExecuted(id, payout, feePaid)`).
 - **`PqVaultFactory.createVault(uint8 parameterSet, bytes32 salt, PqVault.Config
-  calldata config)`** — CREATE2, три закреплённых верификатора.
-- **Recovery:** `initiateRecovery(newSigners, newThreshold, guardianPks,
+  calldata config)`** — CREATE2, три закреплённых верификатора со строгой проверкой `parameter_set()` (`!ok || data.length < 32`).
+- **Recovery и Rotation:** `initiateRecovery(newSigners, newThreshold, guardianPks,
   guardianSigs)`, `vetoRecovery(id, publicKey, signature)`,
-  `executeRecovery(id, newSigners)`. Гардианы 2/3 предлагают набор, задержка
+  `executeRecovery(id, newSigners)` — гардианы 2/3 предлагают набор, задержка
   7 дней (`RECOVERY_TIMELOCK`), любой **текущий** подписант может наложить вето
   одной подписью, исполнение permissionless и сверяет набор по хешу.
-  `threshold` теперь storage-переменная, а не immutable. Домены:
-  `DOMAIN_RECOVERY`, `DOMAIN_RECOVERY_VETO`.
+  Прямая ротация при живом кворуме: `rotateSigners(newSigners, newThreshold, publicKeys, signatures)`
+  по домену `DOMAIN_ROTATE` (`PQCC/v1/rotate`) и монотонному `rotationNonce` без 7-дневного ожидания.
+  `threshold` — storage-переменная. Домены:
+  `DOMAIN_RECOVERY`, `DOMAIN_RECOVERY_VETO`, `DOMAIN_ROTATE`.
 - **Policy:** лимиты на транзакцию, 24 часа и 30 дней, по активам, immutable;
   окна — фиксированные bucket'ы, не rolling. Конструктор требует ненулевые
   лимиты, `txLimit <= dailyLimit / 2`, `dailyLimit <= monthlyLimit <= type(uint192).max`,
@@ -115,10 +117,10 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
   `block.chainid`, `address(this)`, `hash`); `signature` кодируется как
   `abi.encode(bytes[] publicKeys, bytes[] signatures)`. На битом вводе,
   провале кворума или реверте верификатора возвращают `0xffffffff`, не ревертят.
-- **Тесты:** `contracts/test/PqVault.t.sol` (32),
-  `contracts/test/PqRecovery.t.sol` (16), `contracts/test/PqPolicy.t.sol` (19),
+- **Тесты:** `contracts/test/PqVault.t.sol` (34),
+  `contracts/test/PqRecovery.t.sol` (17), `contracts/test/PqPolicy.t.sol` (19),
   `contracts/test/PqErc1271.t.sol` (16, включая интеграцию с Safe и `0x20c13b0b`),
-  `contracts/test/PqFee.t.sol` (14, включая 512-битный расчёт и отказные сценарии),
+  `contracts/test/PqFee.t.sol` (15, включая 512-битный расчёт и отказные сценарии),
   `contracts/test/Scenario.t.sol` (1 сквозной сценарий с veto и успешным recovery),
   `contracts/test/invariant/PqVaultInvariant.t.sol` + `PqVaultHandler.sol` (stateful-инварианты
   учёта балансов, комиссий `10 bps`, кворума, timelock, монотонности nonce, закрытых заявок,
@@ -169,8 +171,8 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 |---|---|---|
 | 2.1 | Деплой трёх верификаторов на Sepolia и формальный перезамер | **Заблокировано** паузой Stylus-активаций. Перед деплоем проверить сеть; devnode-числа — временные. |
 | 8.4 | **Три LOI** | 0/3; без них аудит не оплачивается. Критический путь. |
-| 8.3 | **Два аудита + контест** | 0/2; RFP ещё не запущен; очередь Stylus-аудиторов 2–4 недели. |
-| 8.1 | Freeze: тег `v1.0.0-rc1`, reproducible build, SBOM, хеши | Инструменты готовы (`ops/release/build_manifest.py`, `.github/workflows/freeze.yml` со сверкой двух раннеров); осталось проставить подписанный тег. |
+| 8.3 / 11.1 | **Два аудита + контест / ре-аудит** | Первые находки (`H-01`..`I-01`) исправлены в `5d47e8b` (`10.1`–`10.2`), дельта готова в [re-audit-delta.md](docs/reports/re-audit-delta.md) (`10.3`); ждёт заключение ре-аудита `11.1` и публикацию `11.2`. |
+| 8.1 | Freeze: тег `v1.0.0-rc1`, reproducible build, SBOM, хеши | Инструменты готовы (`ops/release/build_manifest.py`, `.github/workflows/freeze.yml`); ставится аннотированный тег `v1.0.0-rc1` (для финальной GPG-подписи нужен `user.signingkey`). |
 | 8.2 | Audit package | Пакет [docs/audit-package.md](docs/audit-package.md) собран; ждёт 3 LOI и отправки двум фирмам. |
 | 8.5 | Страница границ защиты | Опубликована [site/boundaries.html](site/boundaries.html) (линкуется с лендинга и консолей); ждёт ревью юриста. |
 | 9.2 | Мониторинг, алерты, TVL-дашборд | **Сделано:** [monitor.mjs](ops/monitoring/monitor.mjs) + [monitor.test.mjs](ops/monitoring/monitor.test.mjs) (failover RPC, алерты `< 1 мин` SLA, non-PII TVL-отчёт; в `pr.yml`). Ждёт боевого RPC/деплоя. |
@@ -321,26 +323,28 @@ docs/adr/0006-vault-architecture.md и docs/reports/e2e.md.
 (Stylus-верификатор ML-DSA, Solidity-vault). Цель и границы — в GOAL.md:
 никакого токена, кастоди, owner/pause/proxy, обещаний доходности.
 
-Состояние на 16.12.2026: Phase 0 в работе (~70% по задачам, v1 engineering ~100%);
-верификаторы (ACVP, fuzz и 10⁶ diff против liboqs), vault, policy, PqFee (0–25 bps),
+Состояние на 16.12.2026: Phase 0 в работе (~76% по задачам, v1 engineering ~100%);
+верификаторы (ACVP, fuzz, 10⁶ diff против liboqs, `zeroize` и `#[selector]`), vault
+(вкл. `rotateSigners`, `MAX_REQUEST_TTL`, `_locked` на депозитах), policy, PqFee (0–25 bps),
 recovery, ERC-1271 (+ Safe 0x20c13b0b), инварианты (1M вызовов в deep), Arbitrum One
 fork-тесты (USDC/blacklist/ARB/Safe v1.4.1 + fork.yml), gas snapshot gate (+5% в pr.yml),
-внутреннее ревью 7.1 + фиксы 7.5 + оптимизация газа 7.3, threat model v3,
-WASM-подписант (pq_zeroize, 0 warnings), браузерная консоль vault (5.4, site/vault.html),
-air-gapped QR (6.4, site/airgap.html + docs/reports/airgap-qr.md), воспроизводимая сборка/SBOM
-(8.1, freeze.yml + ops/release/build_manifest.py), пакет аудита (8.2, docs/audit-package.md),
-страница границ защиты (8.5, site/boundaries.html), мониторинг и TVL-дашборд (9.2,
-ops/monitoring/monitor.mjs), 10 runbooks (9.3, ops/runbooks/README.md), процедура
-multisig-деплоя (9.4, contracts/script/DeployProtocol.s.sol + ops/deploy/README.md),
+внутреннее ревью 7.1 + фиксы 7.5 + оптимизация газа 7.3 + ремедиация аудита `5d47e8b`
+(`H-01`..`I-01`) + дельта `10.3` (docs/reports/re-audit-delta.md), threat model v3,
+WASM-подписант (`pq_zeroize()` через `Zeroize`, `parse_param`, `261 712` Б), браузерная консоль
+(5.4, site/vault.html), air-gapped QR (6.4, site/airgap.html + TRUSTED_ASSETS + rawHash ERC-1271),
+воспроизводимая сборка/SBOM (8.1, freeze.yml + ops/release/build_manifest.py), пакет аудита
+(8.2, docs/audit-package.md), страница границ защиты (8.5, site/boundaries.html), мониторинг
+и TVL-дашборд (9.2, ops/monitoring/monitor.mjs), 10 runbooks (9.3, ops/runbooks/README.md),
+процедура multisig-деплоя (9.4, contracts/script/DeployProtocol.s.sol + ops/deploy/README.md),
 утилита post-deploy верификации лимитов (ops/deploy/verify_deployment.mjs),
-шаблон протокола Gate 0 (docs/gates/gate-0.md) и e2e на Nitro готовы;
-105 Foundry-тестов (98 в .gas-snapshot, 1 deep invariant, 6 fork); Gate 0 открыт (3/6),
-аудиты 0/2, LOI 0/3, Sepolia заблокирован.
+шаблон протокола Gate 0 (docs/gates/gate-0.md) и e2e на Nitro (`ea01611`) готовы;
+109 Foundry-тестов (102 в .gas-snapshot, 1 deep invariant, 6 fork); Gate 0 открыт (3/6),
+ре-аудит (`11.1`) в работе, LOI 0/3, Sepolia заблокирован.
 
 Следующие шаги по приоритету:
-1) подпись тега `v1.0.0-rc1` и прогон freeze.yml (8.1), юр-ревью site/boundaries.html (8.5);
-2) старт 2 внешних аудитов (8.3), tabletop-репетиция runbooks с партнёрами (11.3) и сбор 3 LOI (8.4);
-3) развёртывание на Sepolia при снятии паузы Stylus-активаций (2.1).
+1) дождаться прогона `freeze.yml` по тегу `v1.0.0-rc1` (`8.1`) и завершить ре-аудит дельты (`11.1`) + публикацию отчётов (`11.2`);
+2) юр-ревью site/boundaries.html (`8.5`), сбор 3 LOI (`8.4`), tabletop-репетиция runbooks с партнёрами (`11.3`);
+3) развёртывание на Sepolia (`2.1`) при снятии паузы Stylus-активаций → Arbitrum One (`12.x`).
 Тариф/получатель для PqFee (W-06) выбираются до запуска.
 Не начинай Phase 2 до Gate 1.
 

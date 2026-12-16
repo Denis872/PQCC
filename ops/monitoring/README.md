@@ -7,6 +7,7 @@
 | Код алерта | Серьёзность | Условие срабатывания | Рекомендуемый Runbook |
 |---|---|---|---|
 | `RECOVERY_INITIATED` | `CRITICAL` | Событие `RecoveryInitiated` — запущено 7-дневное окно смены подписантов | [RB-02](../runbooks/README.md#rb-02-враждебная-recoveryinitiated-вето-подписанта) / [RB-04](../runbooks/README.md#rb-04-утрата-кворума-подписантов-recovery-гардианами) |
+| `SIGNERS_ROTATED` | `CRITICAL` | Событие `SignersRotated` — мгновенная смена набора подписантов кворумом (`rotateSigners`) | [RB-03](../runbooks/README.md#rb-03-утрата-части-ключей-при-живом-кворуме-23-сохраняется) |
 | `LARGE_WITHDRAWAL_TIMELOCK` | `CRITICAL` | Заявка `WithdrawalRequested` выше `largeThreshold` (открыт 48ч `TIMELOCK`) | [RB-01](../runbooks/README.md#rb-01-подозрительная-заявка-в-окне-48ч-timelock) |
 | `L2_REORG_DETECTED` | `CRITICAL` | Расхождение `parentHash` между соседними блоками до L1-финальности (~13м48с) | [RB-09](../runbooks/README.md#rb-09-реорг-l2-или-цензура-секвенсора) |
 | `FEE_DEFERRED` | `HIGH` | Отказ `feeRecipient` принять комиссию, запись в `claimableFee` | [RB-07](../runbooks/README.md#rb-07-блэклист-токена-usdc-или-ошибка-feedeferred) |

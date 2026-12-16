@@ -172,7 +172,7 @@
               <li><strong>Compromised Ethereum EOA keys:</strong> your MetaMask or EOA fee payer only submits transactions and pays L2 gas; an attacker with your EOA private key cannot authorize transfers.</li>
               <li><strong>Harvest-now-forge-later before reveal:</strong> signer slots commit only <code style="font-family:var(--mono);">keccak256(publicKey)</code> until the key actually signs, keeping full public keys off-chain beforehand (ADR-0007).</li>
               <li><strong>Phishing &amp; cross-context replay:</strong> every action hashes chain ID, vault address, and distinct domain tags (<code style="font-family:var(--mono);">PQCC/v1/*</code>) with offline confirmation (<code style="font-family:var(--mono);">airgap.html</code>).</li>
-              <li><strong>Policy caps &amp; exit delays:</strong> immutable per-tx, 24h, and 30d <code style="font-family:var(--mono);">PqPolicy</code> caps, 48-hour timelocks above per-asset thresholds, and 7-day guardian recovery veto.</li>
+              <li><strong>Policy caps, quorum rotation &amp; exit delays:</strong> immutable per-tx, 24h, and 30d <code style="font-family:var(--mono);">PqPolicy</code> caps, 30-day max request TTL, 48-hour timelocks above per-asset thresholds, quorum <code style="font-family:var(--mono);">rotateSigners</code> (<code style="font-family:var(--mono);">PQCC/v1/rotate</code>), and 7-day guardian recovery veto.</li>
             </ul>
           </div>
 

@@ -13,25 +13,25 @@
 |---|---|---|
 | Интерфейс верификатора | [IPqVerifier.sol](../contracts/src/interfaces/IPqVerifier.sol) | Единственный вызов `verify(bytes,bytes,bytes32) -> bool` |
 | Стандартный ERC-1271 | [IERC1271.sol](../contracts/src/interfaces/IERC1271.sol) | Селектор `0x1626ba7e` |
-| Основное хранилище | [PqVault.sol](../contracts/src/PqVault.sol) | 1:1 учёт `balanceOf` (без shares/admin/pause/proxy), депозиты ETH и non-rebasing/non-fee-on-transfer ERC-20, авторизованный `requestWithdrawal` (`requestDigest`), 48ч `TIMELOCK` свыше `largeThreshold`, `executeWithdrawal` с `M-of-N` кворумом и дедупликацией `pkHash` по 256-битной маске, отмена гардианами `cancelWithdrawal`, `expireWithdrawal`, 7-дневный `recovery` с вето одного текущего подписанта, `ERC-1271` (`0x1626ba7e`) + legacy Safe `0x20c13b0b` |
-| Политика лимитов | [PqPolicy.sol](../contracts/src/PqPolicy.sol) | Пер-транзакционный, 24-часовой и 30-дневный лимиты по активам (`uint192`), резервирование с привязкой к `(dailyStart, monthlyStart)` и безопасный возврат `release` |
-| Комиссия за хранение | [PqFee.sol](../contracts/src/PqFee.sol) | Immutable pro-rata ставка `0..25 bps`, 512-битное переполнение-безопасное деление, неблокирующее списание (`claimableFee` fallback при отказе получателя) |
-| Фабрика CREATE2 | [PqVaultFactory.sol](../contracts/src/PqVaultFactory.sol) | Детерминированный деплой `PqVault`, фиксация адресов 3 верификаторов (`44/65/87`) и проверка `parameter_set()` |
+| Основное хранилище | [PqVault.sol](../contracts/src/PqVault.sol) | 1:1 учёт `balanceOf` (без shares/admin/pause/proxy), депозиты ETH и non-rebasing/non-fee-on-transfer ERC-20 с `_locked` reentrancy-guard, авторизованный `requestWithdrawal` (`requestDigest`, `MAX_REQUEST_TTL = 30 days`), 48ч `TIMELOCK` свыше `largeThreshold`, `executeWithdrawal` с `M-of-N` кворумом и дедупликацией `pkHash` по 256-битной маске (`WithdrawalExecuted(id, payout, feePaid)`), отмена гардианами `cancelWithdrawal`, `expireWithdrawal`, прямая смена подписантов кворумом `rotateSigners` (`PQCC/v1/rotate`, `rotationNonce`), 7-дневный `recovery` с вето одного текущего подписанта, `ERC-1271` (`0x1626ba7e`) + legacy Safe `0x20c13b0b` |
+| Политика лимитов | [PqPolicy.sol](../contracts/src/PqPolicy.sol) | Пер-транзакционный, 24-часовой и 30-дневный лимиты по активам (`uint192`), резервирование с привязкой к `(dailyStart, monthlyStart)`, безопасный возврат `release` и `UnknownAsset()` в `spent` |
+| Комиссия за хранение | [PqFee.sol](../contracts/src/PqFee.sol) | Immutable pro-rata ставка `0..25 bps`, запрет `feeRecipient == vault_`, 512-битное переполнение-безопасное деление, неблокирующее списание (`claimableFee` fallback при отказе получателя) |
+| Фабрика CREATE2 | [PqVaultFactory.sol](../contracts/src/PqVaultFactory.sol) | Детерминированный деплой `PqVault`, фиксация адресов 3 верификаторов (`44/65/87`) и строгая проверка `!ok \|\| data.length < 32` на `parameter_set()` |
 
 ### 1.2 Post-Quantum Verifier & Signer (`Rust`, FIPS 204 ML-DSA)
 
 | Компонент | Путь | Ответственность |
 |---|---|---|
-| Общее крипто-ядро (`no_std`) | [verifier/core/src/lib.rs](../verifier/core/src/lib.rs) | Pure FIPS 204 ML-DSA-44/65/87 (`ml-dsa 0.1.2`), контекст `"vault"`, детерминированная подпись `rnd = 0^32`, распаковка хинтов/норм без паник |
-| Контракты Arbitrum Stylus | [verifier/stylus-44](../verifier/stylus-44/src/lib.rs), [65](../verifier/stylus-65/src/lib.rs), [87](../verifier/stylus-87/src/lib.rs) | Входные точки Stylus (`verify`, `parameter_set`), строгая проверка длин `pk`/`sig` и лимит сжатого WASM (`< 24 KB`) |
-| Клиентский WASM-подписант | [wallet/src/lib.rs](../wallet/src/lib.rs), [wallet/src/abi.rs](../wallet/src/abi.rs) | Локальная деривация `pk`, `pkHash`, подпись и `pq_zeroize()` линейной памяти |
+| Общее крипто-ядро (`no_std`) | [verifier/core/src/lib.rs](../verifier/core/src/lib.rs) | Pure FIPS 204 ML-DSA-44/65/87 (`ml-dsa 0.1.2`), контекст `"vault"`, детерминированная подпись `rnd = 0^32`, `zeroize` промежуточного `Seed`, распаковка хинтов/норм без паник |
+| Контракты Arbitrum Stylus | [verifier/stylus-44](../verifier/stylus-44/src/lib.rs), [65](../verifier/stylus-65/src/lib.rs), [87](../verifier/stylus-87/src/lib.rs) | Явные `#[selector(name = ...)]` (`verify`, `parameter_set`, `public_key_len`, `signature_len`), строгая проверка длин `pk`/`sig` и лимит сжатого WASM (`< 24 KB`) |
+| Клиентский WASM-подписант | [wallet/src/lib.rs](../wallet/src/lib.rs), [wallet/src/abi.rs](../wallet/src/abi.rs) | Локальная деривация `pk`, `pkHash`, подпись, проверка `u16::try_from` (`parse_param`) и `buffer().zeroize()` в `pq_zeroize()` |
 
 ### 1.3 Клиентские модули вне ончейн-доверия (поверхность фишинга)
 
 | Компонент | Путь | Назначение в скоупе обзора |
 |---|---|---|
-| Консоль и EVM-кодек | [site/js/eth.js](../site/js/eth.js), [rpc.js](../site/js/rpc.js), [wasm-signer.js](../site/js/wasm-signer.js), [vault-app.js](../site/js/vault-app.js) | Вычисление доменных digest (`§8 #14/#15`), защита от логирования/сохранения seed, вызов `pq_zeroize()` |
-| Air-gap протокол и QR | [site/js/qr.js](../site/js/qr.js), [site/js/airgap-app.js](../site/js/airgap-app.js), [site/airgap.html](../site/airgap.html) | Отсутствие сети после WASM (§8 #16), независимый пересчёт `digest` на офлайн-устройстве |
+| Консоль и EVM-кодек | [site/js/eth.js](../site/js/eth.js), [rpc.js](../site/js/rpc.js), [wasm-signer.js](../site/js/wasm-signer.js), [vault-app.js](../site/js/vault-app.js) | Вычисление доменных digest (`PQCC/v1/*`, вкл. `rotate`), строгая проверка `uint<N>`, fail-closed определение `parameter_set()`, защита от логирования/сохранения seed, вызов `pq_zeroize()` |
+| Air-gap протокол и QR | [site/js/qr.js](../site/js/qr.js), [site/js/airgap-app.js](../site/js/airgap-app.js), [site/airgap.html](../site/airgap.html) | Отсутствие сети после WASM (§8 #16), запрет ERC-1271 без 32B `rawHash`, доверенный реестр `TRUSTED_ASSETS`, независимый пересчёт `digest` на офлайн-устройстве |
 
 **Вне скоупа (`Out-of-Scope`):** маркетинговый лендинг ([site/index.html](../site/index.html)), CI/деплой/операционные скрипты в `ops/` и [DeployProtocol.s.sol](../contracts/script/DeployProtocol.s.sol) (кроме верификации хешей байткода для заморозки и пост-деплойной сверки), внутренние бенчмарки `verifier/cli-bench`, протокол [docs/gates/gate-0.md](gates/gate-0.md).
 
@@ -46,6 +46,7 @@
 | [docs/adr/](adr/README.md) | Полный цикл ADR-0001..0009 (Stylus, no-token, ML-DSA-44/65/87, gas gate, архитектура vault, `pkHash` calldata, timelock, `PqFee`) |
 | [docs/threat-model.md](threat-model.md) | Утверждённая **Threat Model v3** (STRIDE + Arbitrum/Stylus + CRQC + гардианы + USDC blacklist + реорги L1/L2) |
 | [docs/reports/security-review.md](reports/security-review.md) | Внутреннее security-ревью `7.1` и верифицированное закрытие находок `F-01`..`F-10` в `7.5` |
+| [docs/reports/re-audit-delta.md](reports/re-audit-delta.md) | Дельта ремедиации `10.3` по находкам аудита (`5d47e8b` `H-01`..`I-01`, `2d81af6`, `ea01611`) |
 | [docs/reports/gas-optimization.md](reports/gas-optimization.md) | Оптимизация `7.3`, размеры байткода и профиль газа |
 | [docs/reports/e2e.md](reports/e2e.md) | Сквозной прогон на Nitro devnode (CLI и WASM подписанты против реального Stylus) |
 | [docs/reports/airgap-qr.md](reports/airgap-qr.md) | Замеры air-gapped QR (`6.4`) и обоснование `.json` fallback для `ML-DSA-87` |
@@ -57,8 +58,8 @@
 1. **Foundry (`contracts/` — `105` тестов):**
    - `forge test` (`99` unit/scenario + `256×500` инвариантов); `6` форк-тестов Arbitrum One в [ArbitrumFork.t.sol](../contracts/test/fork/ArbitrumFork.t.sol) (Circle `USDC` live `blacklist`/`unBlacklist`, `ARB`, `Safe v1.4.1`);
    - Deep-инварианты (`FOUNDRY_PROFILE=deep`: `2000×500 = 1 000 000` вызовов по 12 селекторам, `0` провалов) — [PqVaultInvariant.t.sol](../contracts/test/invariant/PqVaultInvariant.t.sol);
-   - Газовый регрессионный гейт: [contracts/.gas-snapshot](../contracts/.gas-snapshot) (`98` тестов, лимит +5%);
-   - Статический анализ: `Slither 0.11.6` по [slither-exclusions.json](../contracts/slither-exclusions.json) (`45` находок, `0` блокирующих High/Medium, `3` документированных исключения на `_locked`).
+   - Газовый регрессионный гейт: [contracts/.gas-snapshot](../contracts/.gas-snapshot) (`102` записи, лимит +5%);
+   - Статический анализ: `Slither 0.11.6` по [slither-exclusions.json](../contracts/slither-exclusions.json) (`0` блокирующих High/Medium, документированные исключения на `_locked` включая `reentrancy-no-eth` в `depositToken`).
 2. **Rust / Stylus (`verifier/` и `wallet/`):**
    - ACVP/KAT векторы NIST, мутационный fuzz (`verifier/core/tests/fuzz.rs`), изолированные `libFuzzer`-таргеты (`verifier/fuzz/`);
    - Дифференциальное сравнение против `liboqs 0.15.0` (`.github/workflows/diff-liboqs.yml`, `≥ 10^6` входов, `0` расхождений);
