@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 pqcc-ml-dsa = { path = "../verifier/core", features = ["sign"] }
 sha3 = "0.10"
+zeroize = { version = "1.8", default-features = false }
 
 [dev-dependencies]
 hex = "0.4"

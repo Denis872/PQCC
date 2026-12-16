@@ -39,16 +39,19 @@ impl Verifier {
     }
 
     /// Parameter set identifier: 87.
+    #[selector(name = "parameter_set")]
     pub fn parameter_set(&self) -> U256 {
         U256::from(87u64)
     }
 
     /// Encoded public key length expected by this verifier, in bytes.
+    #[selector(name = "public_key_len")]
     pub fn public_key_len(&self) -> U256 {
         U256::from(pqcc_ml_dsa::public_key_len::<MlDsa87>() as u64)
     }
 
     /// Encoded signature length expected by this verifier, in bytes.
+    #[selector(name = "signature_len")]
     pub fn signature_len(&self) -> U256 {
         U256::from(pqcc_ml_dsa::signature_len::<MlDsa87>() as u64)
     }

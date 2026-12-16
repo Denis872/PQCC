@@ -15,6 +15,9 @@ contract PqVault is IERC1271 {
     /// @notice Timelock applied to withdrawals above the per-asset threshold.
     uint256 public constant TIMELOCK = 48 hours;
 
+    /// @notice Maximum lifetime allowed for a withdrawal request deadline.
+    uint256 public constant MAX_REQUEST_TTL = 30 days;
+
     /// @notice Delay between a guardian recovery and the signer-set change.
     uint256 public constant RECOVERY_TIMELOCK = 7 days;
 
@@ -24,6 +27,7 @@ contract PqVault is IERC1271 {
     bytes32 public constant DOMAIN_CANCEL = keccak256("PQCC/v1/cancel");
     bytes32 public constant DOMAIN_RECOVERY = keccak256("PQCC/v1/recovery");
     bytes32 public constant DOMAIN_RECOVERY_VETO = keccak256("PQCC/v1/recovery-veto");
+    bytes32 public constant DOMAIN_ROTATE = keccak256("PQCC/v1/rotate");
     bytes32 public constant DOMAIN_ERC1271 = keccak256("PQCC/v1/erc1271");
 
     bytes4 private constant _ERC1271_MAGIC = IERC1271.isValidSignature.selector;
@@ -110,6 +114,7 @@ contract PqVault is IERC1271 {
 
     uint256 public recoveryCount;
     mapping(uint256 id => Recovery) private _recoveries;
+    uint256 public rotationNonce;
 
     event Deposited(address indexed asset, uint256 amount);
     event WithdrawalRequested(
@@ -121,7 +126,7 @@ contract PqVault is IERC1271 {
         uint64 deadline,
         uint64 executeAfter
     );
-    event WithdrawalExecuted(uint256 indexed id);
+    event WithdrawalExecuted(uint256 indexed id, uint256 payout, uint256 feePaid);
     event WithdrawalCancelled(uint256 indexed id);
     event WithdrawalExpired(uint256 indexed id);
     event FeeCollected(address indexed asset, uint256 amount);
@@ -131,6 +136,7 @@ contract PqVault is IERC1271 {
     );
     event RecoveryVetoed(uint256 indexed id, bytes32 indexed pkHash);
     event RecoveryExecuted(uint256 indexed id, bytes32 indexed newSignersHash, uint8 newThreshold);
+    event SignersRotated(uint256 indexed nonce, bytes32 indexed newSignersHash, uint8 newThreshold);
 
     error NotAsset();
     error ZeroAmount();
@@ -195,6 +201,7 @@ contract PqVault is IERC1271 {
 
     /// @notice Deposits the native asset.
     function deposit() external payable {
+        if (_locked == _LOCKED) revert Reentrant();
         if (!isAsset[ETH]) revert NotAsset();
         if (msg.value == 0) revert ZeroAmount();
         uint256 oldBalance = balanceOf[ETH];
@@ -206,9 +213,11 @@ contract PqVault is IERC1271 {
     /// @notice Deposits an allowlisted ERC-20.
     /// @dev Rejects fee-on-transfer tokens: the received amount must equal the requested one.
     function depositToken(address token, uint256 amount) external {
+        if (_locked == _LOCKED) revert Reentrant();
         if (token == ETH || !isAsset[token]) revert NotAsset();
         if (amount == 0) revert ZeroAmount();
 
+        _locked = _LOCKED;
         uint256 before = _tokenBalance(token);
         _safeTransferFrom(token, msg.sender, address(this), amount);
         uint256 received = _tokenBalance(token) - before;
@@ -217,6 +226,7 @@ contract PqVault is IERC1271 {
         uint256 oldBalance = balanceOf[token];
         balanceOf[token] = oldBalance + received;
         if (_hasFee) fee.accrue(token, oldBalance);
+        _locked = _UNLOCKED;
         emit Deposited(token, received);
     }
 
@@ -242,7 +252,10 @@ contract PqVault is IERC1271 {
         if (amount > largeThreshold[asset]) {
             executeAfter = uint64(block.timestamp + TIMELOCK);
         }
-        if (deadline <= block.timestamp || deadline <= executeAfter || deadline > type(uint48).max) {
+        if (
+            deadline <= block.timestamp || deadline <= executeAfter || deadline > block.timestamp + MAX_REQUEST_TTL
+                || deadline > type(uint48).max
+        ) {
             revert DeadlinePassed();
         }
 
@@ -300,7 +313,7 @@ contract PqVault is IERC1271 {
         if (feePaid > 0) _payFee(r.asset, feePaid);
         _locked = _UNLOCKED;
 
-        emit WithdrawalExecuted(id);
+        emit WithdrawalExecuted(id, payout, feePaid);
     }
 
     /// @notice Transfers previously deferred custody fees to the immutable fee recipient.
@@ -410,6 +423,27 @@ contract PqVault is IERC1271 {
         emit RecoveryExecuted(id, recovery.newSignersHash, recovery.newThreshold);
     }
 
+    /// @notice Rotates the signer set directly with a quorum of current signers.
+    /// @dev Allows an honest `M-of-N` quorum to eject a single compromised signer immediately
+    ///      without being blocked by a single-key `vetoRecovery`.
+    function rotateSigners(
+        bytes32[] calldata newSigners,
+        uint8 newThreshold,
+        bytes[] calldata publicKeys,
+        bytes[] calldata signatures
+    ) external {
+        if (_locked == _LOCKED) revert Reentrant();
+        _validateRecoverySet(newSigners, newThreshold);
+
+        uint256 nonce = rotationNonce;
+        bytes32 newSignersHash = keccak256(abi.encode(newSigners));
+        _checkQuorum(_signers, threshold, publicKeys, signatures, _rotateDigest(nonce, newSignersHash, newThreshold));
+
+        rotationNonce = nonce + 1;
+        _replaceSigners(newSigners, newThreshold);
+        emit SignersRotated(nonce, newSignersHash, newThreshold);
+    }
+
     /// @notice Validates an ERC-1271 signature against the current signer quorum.
     /// @dev Expects `signature` to be `abi.encode(bytes[] publicKeys, bytes[] signatures)` over
     ///      `erc1271Digest(hash)`. Returns `0xffffffff` on malformed input or failed quorum
@@ -455,6 +489,15 @@ contract PqVault is IERC1271 {
     /// @notice Digest a current signer authorizes to veto a recovery.
     function recoveryVetoDigest(uint256 id) public view returns (bytes32) {
         return keccak256(abi.encode(DOMAIN_RECOVERY_VETO, block.chainid, address(this), id));
+    }
+
+    /// @notice Digest the current signers authorize to rotate the signer set.
+    function rotateDigest(uint256 nonce, bytes32[] calldata newSigners, uint8 newThreshold)
+        public
+        view
+        returns (bytes32)
+    {
+        return _rotateDigest(nonce, keccak256(abi.encode(newSigners)), newThreshold);
     }
 
     /// @notice Digest the signers authorize for an ERC-1271 signature check.
@@ -513,6 +556,10 @@ contract PqVault is IERC1271 {
 
     function _recoveryDigest(uint256 id, bytes32 newSignersHash, uint8 newThreshold) private view returns (bytes32) {
         return keccak256(abi.encode(DOMAIN_RECOVERY, block.chainid, address(this), id, newSignersHash, newThreshold));
+    }
+
+    function _rotateDigest(uint256 nonce, bytes32 newSignersHash, uint8 newThreshold) private view returns (bytes32) {
+        return keccak256(abi.encode(DOMAIN_ROTATE, block.chainid, address(this), nonce, newSignersHash, newThreshold));
     }
 
     enum SignerCheck {

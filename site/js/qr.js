@@ -643,8 +643,22 @@ export function encodeCompactIntentQr({
   digest,
 }) {
   if (!isHex(digest, 32)) throw new Error('Invalid digest');
+  if (!isAddress(vault) || !isAddress(asset) || !isAddress(to)) {
+    throw new Error('vault, asset, and to must be 20-byte addresses');
+  }
+  if (action === 'erc1271') {
+    throw new Error('Compact PQCCREQ1 cannot carry rawHash for ERC-1271; use JSON intent format');
+  }
   const actionIdx = ACTION_CODES.indexOf(action);
   if (actionIdx < 0) throw new Error(`Unsupported QR action: ${action}`);
+  const idNum = BigInt(targetId);
+  const chainNum = BigInt(chainId);
+  const dlNum = BigInt(deadline);
+  const amtNum = BigInt(amountRaw);
+  if (idNum < 0n || idNum > 0xffffffffn) throw new Error('targetId exceeds uint32 range');
+  if (chainNum < 0n || chainNum >= (1n << 64n)) throw new Error('chainId exceeds uint64 range');
+  if (dlNum < 0n || dlNum >= (1n << 64n)) throw new Error('deadline exceeds uint64 range');
+  if (amtNum < 0n || amtNum >= (1n << 256n)) throw new Error('amountRaw exceeds uint256 range');
   const symBytes = new TextEncoder().encode(String(symbol || 'ETH').slice(0, 12));
   const buf = new Uint8Array(148 + symBytes.length);
   buf[0] = 0x50;
@@ -670,7 +684,7 @@ export function decodeIntentQr(text) {
     if (buf.length < 148 || buf[0] !== 0x50) throw new Error('Invalid PQCCREQ1 header');
     const param = buf[1];
     const action = ACTION_CODES[buf[2]];
-    if (!action) throw new Error('Unknown PQCCREQ1 action');
+    if (!action || action === 'erc1271') throw new Error('Unknown or unsupported PQCCREQ1 action');
     const symLen = buf[147];
     if (buf.length !== 148 + symLen) throw new Error('Truncated PQCCREQ1 packet');
     const symbol = new TextDecoder().decode(buf.slice(148, 148 + symLen));
@@ -690,8 +704,20 @@ export function decodeIntentQr(text) {
     };
   }
   const parsed = JSON.parse(clean);
-  if (parsed?.schema !== 'pqcc/qr-intent/v1' || !isHex(parsed?.digest, 32)) {
+  if (
+    parsed?.schema !== 'pqcc/qr-intent/v1'
+    || !isHex(parsed?.digest, 32)
+    || !ACTION_CODES.includes(parsed?.action)
+  ) {
     throw new Error('Unrecognized intent QR format');
+  }
+  if (!isAddress(parsed.vault)) throw new Error('Intent QR vault must be a valid address');
+  if (parsed.action === 'erc1271') {
+    if (!isHex(parsed.rawHash, 32)) throw new Error('ERC-1271 intent QR must include 32-byte rawHash');
+  } else if (parsed.action === 'request' || parsed.action === 'execute') {
+    if (!isAddress(parsed.asset) || !isAddress(parsed.to)) {
+      throw new Error('Transfer intent QR must include valid asset and recipient addresses');
+    }
   }
   return parsed;
 }
@@ -745,10 +771,14 @@ export function encodeIntentQrPayload({
   amountRaw = '0',
   deadline = 0,
   param = 44,
+  rawHash = null,
   digest,
 }) {
   if (!isHex(digest, 32)) throw new Error('Invalid digest');
-  return JSON.stringify({
+  if (action === 'erc1271' && !isHex(rawHash, 32)) {
+    throw new Error('ERC-1271 intent payload requires 32-byte rawHash');
+  }
+  const payload = {
     schema: 'pqcc/qr-intent/v1',
     chainId: Number(chainId),
     vault: isAddress(vault) ? toChecksumAddress(vault) : vault,
@@ -762,7 +792,9 @@ export function encodeIntentQrPayload({
     deadline: Number(deadline),
     param: Number(param),
     digest,
-  });
+  };
+  if (rawHash) payload.rawHash = rawHash;
+  return JSON.stringify(payload);
 }
 
 export function splitSignatureIntoQrFrames(packetBytes, { version = 12, ecLevel = 'L', sessionTag = null } = {}) {
@@ -817,13 +849,18 @@ export class PqQrAssembler {
     if (!clean.startsWith('PQCC1') || clean.length < QR_FRAME_HEADER_LEN + 2) {
       throw new Error('Not a PQCC1 QR frame');
     }
-    const idx = parseInt(clean.slice(5, 7), 16);
-    const total = parseInt(clean.slice(7, 9), 16);
+    const idxHex = clean.slice(5, 7);
+    const totalHex = clean.slice(7, 9);
     const sid = clean.slice(9, 13);
     const crcHex = clean.slice(13, 21);
     const b45 = clean.slice(21);
 
-    if (!Number.isInteger(idx) || !Number.isInteger(total) || total < 1 || idx >= total) {
+    if (!/^[0-9A-Fa-f]{2}$/.test(idxHex) || !/^[0-9A-Fa-f]{2}$/.test(totalHex) || !/^[0-9A-Fa-f]{8}$/.test(crcHex)) {
+      throw new Error('Malformed PQCC1 frame header');
+    }
+    const idx = parseInt(idxHex, 16);
+    const total = parseInt(totalHex, 16);
+    if (total < 1 || idx >= total) {
       throw new Error('Malformed PQCC1 frame indices');
     }
     if (this.sid && (this.sid !== sid || this.crcHex !== crcHex || this.total !== total)) {

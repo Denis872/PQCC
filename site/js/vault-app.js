@@ -45,6 +45,7 @@ import {
 } from './wasm-signer.js';
 
 const TIMELOCK_SEC = 48 * 3600;
+const MAX_REQUEST_TTL_SEC = 30 * 86400;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -749,6 +750,7 @@ function renderRequestInspector() {
       await video.play();
       const scan = async () => {
         if (video.hidden) return;
+        let completedPacket = null;
         try {
           const codes = await detector.detect(video);
           for (const c of codes) {
@@ -756,24 +758,33 @@ function renderRequestInspector() {
             const res = assembler.feed(c.rawValue);
             $('insp-cam-status').textContent = `Captured QR frames: ${res.received}/${res.total}`;
             if (res.complete) {
-              stream.getTracks().forEach((t) => t.stop());
-              video.hidden = true;
-              const bucket = getSigBucket(req.id, mode);
-              addVerifiedSignatureToList(bucket, {
-                sigObj: { ...res.packet, label: 'Scanned Air-Gap QR' },
-                allowedHashes: mode === 'execute' ? vs.signers : vs.guardians,
-                requiredParam: vs.param,
-                digest,
-                expectedRoleLabel: mode === 'execute' ? 'Signer' : 'Guardian',
-              });
-              renderRequestsList();
-              renderRequestInspector();
-              showAlert('ok', 'Captured animated PQCC1 QR signature and verified with Stylus core WASM!');
-              return;
+              completedPacket = res.packet;
+              break;
             }
           }
         } catch {
           // Wait for next valid frame
+        }
+        if (completedPacket) {
+          stream.getTracks().forEach((t) => t.stop());
+          video.hidden = true;
+          try {
+            const targetBucket = getSigBucket(req.id, mode);
+            addVerifiedSignatureToList(targetBucket, {
+              sigObj: { ...completedPacket, label: 'Scanned Air-Gap QR' },
+              allowedHashes: mode === 'execute' ? vs.signers : vs.guardians,
+              requiredParam: vs.param,
+              digest,
+              expectedRoleLabel: mode === 'execute' ? 'Signer' : 'Guardian',
+            });
+            renderRequestsList();
+            renderRequestInspector();
+            showAlert('ok', 'Captured animated PQCC1 QR signature and verified with Stylus core WASM!');
+          } catch (err) {
+            $('insp-cam-status').textContent = err.message;
+            showAlert('err', `QR import failed: ${err.message}`);
+          }
+          return;
         }
         requestAnimationFrame(scan);
       };
@@ -1085,6 +1096,8 @@ function renderRequestPreview() {
   if (!draft.toValid && $('req-to').value.trim()) issues.push('Recipient cannot be 0x0 or vault itself.');
   if (draft.deadline <= vs.blockTimestamp || draft.deadline <= executeAfter) {
     issues.push(`Deadline must exceed executeAfter (${formatUtc(executeAfter)}).`);
+  } else if (draft.deadline > vs.blockTimestamp + MAX_REQUEST_TTL_SEC) {
+    issues.push(`Deadline exceeds max 30-day TTL (${formatUtc(vs.blockTimestamp + MAX_REQUEST_TTL_SEC)}).`);
   }
 
   est.className = `alert-banner ${issues.length ? 'alert-banner--err' : 'alert-banner--ok'}`;
@@ -1129,6 +1142,9 @@ async function submitNewRequest() {
     const executeAfter = draft.amount > draft.asset.largeThreshold ? vs.blockTimestamp + vs.timelock : vs.blockTimestamp;
     if (draft.deadline <= vs.blockTimestamp || draft.deadline <= executeAfter) {
       throw new Error('Deadline must be strictly after executeAfter (use +72h or +7d for large withdrawals)');
+    }
+    if (draft.deadline > vs.blockTimestamp + MAX_REQUEST_TTL_SEC) {
+      throw new Error('Deadline cannot exceed 30 days from current block timestamp (MAX_REQUEST_TTL)');
     }
 
     const digest = computeRequestDigest({
@@ -1590,6 +1606,10 @@ function bindEvents() {
     if (!draft.asset || draft.amount <= 0n || !draft.toValid) {
       return showAlert('err', 'Fill valid asset, recipient, and amount first to encode an Air-Gap Request QR');
     }
+    const executeAfter = draft.amount > draft.asset.largeThreshold ? vs.blockTimestamp + vs.timelock : vs.blockTimestamp;
+    if (draft.deadline <= vs.blockTimestamp || draft.deadline <= executeAfter || draft.deadline > vs.blockTimestamp + MAX_REQUEST_TTL_SEC) {
+      return showAlert('err', 'Deadline must be after executeAfter and within 30 days (MAX_REQUEST_TTL)');
+    }
     const digest = computeRequestDigest({
       chainId: vs.chainId,
       vault: vs.vault,
@@ -1817,14 +1837,31 @@ function bindEvents() {
       if (!isHex(salt, 32)) throw new Error('Salt must be 32 bytes (0x...)');
       const signers = $('factory-signers').value.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
       const guardians = $('factory-guardians').value.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
-      if (!signers.length || !guardians.length) throw new Error('Provide signer and guardian pkHashes');
-      const [large, txLim, dailyLim, monthlyLim] = $('factory-eth-limits')
-        .value.split(',')
-        .map((x) => parseUnits(x.trim(), 18));
+      if (!signers.length || signers.length > 255 || !guardians.length || guardians.length > 255) {
+        throw new Error('Provide 1..255 signer and guardian pkHashes');
+      }
+      const parsedLimits = $('factory-eth-limits').value.split(',').map((x) => parseUnits(x.trim(), 18));
+      if (parsedLimits.length !== 4) throw new Error('Enter 4 comma-separated ETH limits (large, tx, daily, monthly)');
+      const [large, txLim, dailyLim, monthlyLim] = parsedLimits;
+      if (txLim === 0n || dailyLim === 0n || monthlyLim === 0n || txLim > dailyLim / 2n || dailyLim > monthlyLim) {
+        throw new Error('Policy requires non-zero limits with txLimit <= dailyLimit / 2 <= monthlyLimit / 2');
+      }
       const thresh = Number($('factory-threshold').value);
       const gThresh = Number($('factory-guardian-threshold').value);
+      if (!Number.isInteger(thresh) || thresh < 1 || thresh > signers.length) {
+        throw new Error('Invalid signer threshold');
+      }
+      if (!Number.isInteger(gThresh) || gThresh < 1 || gThresh > guardians.length) {
+        throw new Error('Invalid guardian threshold');
+      }
       const feeBps = Number($('factory-fee-bps').value);
+      if (!Number.isInteger(feeBps) || feeBps < 0 || feeBps > 25) {
+        throw new Error('Fee rate must be 0..25 bps');
+      }
       const feeRec = toChecksumAddress($('factory-fee-recipient').value.trim());
+      if (feeBps > 0 && feeRec === ZERO_ADDRESS) {
+        throw new Error('Non-zero fee rate requires a non-zero feeRecipient');
+      }
 
       const calldata = encodeCall(
         'createVault(uint8,bytes32,(bytes32[],uint8,bytes32[],uint8,address[],uint256[],uint256[],uint256[],uint256[],uint16,address))',

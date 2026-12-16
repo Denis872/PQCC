@@ -12,6 +12,7 @@ import {
   computeRecoveryDigest,
   computeRecoveryVetoDigest,
   computeRequestDigest,
+  computeRotateDigest,
   computeWithdrawDigest,
   decodeBytes32Array,
   decodeGetRecovery,
@@ -156,6 +157,7 @@ export class LiveRpcClient {
   constructor({ rpcUrl, chainId, verifierByParam = {}, explorerUrl = '' }) {
     this.rpcUrl = rpcUrl;
     this.chainId = Number(chainId);
+    this.rpcChainId = null;
     this.verifierByParam = verifierByParam;
     this.explorerUrl = explorerUrl;
     this.rpcId = 1;
@@ -225,8 +227,9 @@ export class LiveRpcClient {
     }
     const walletChainHex = await this.eip1193.request({ method: 'eth_chainId' });
     const walletChain = Number(BigInt(walletChainHex));
-    if (walletChain !== this.chainId) {
-      throw new Error(`Wallet network is ${walletChain}, expected chain ${this.chainId}`);
+    const expectedChain = this.rpcChainId || this.chainId;
+    if (walletChain !== expectedChain) {
+      throw new Error(`Wallet network is ${walletChain}, expected chain ${expectedChain}`);
     }
     const txParams = {
       from: this.eoa,
@@ -254,7 +257,7 @@ export class LiveRpcClient {
     };
   }
 
-  async loadVaultState(vaultAddress, { extraAssets = [], maxRequests = 40 } = {}) {
+  async loadVaultState(vaultAddress, { extraAssets = [], maxRequests = 100 } = {}) {
     const vault = toChecksumAddress(vaultAddress);
     const [
       chainIdHex,
@@ -289,6 +292,7 @@ export class LiveRpcClient {
     ]);
 
     const chainId = Number(BigInt(chainIdHex));
+    this.rpcChainId = chainId;
     const blockNumber = block?.number ? Number(BigInt(block.number)) : 0;
     const blockTimestamp = block?.timestamp ? Number(BigInt(block.timestamp)) : Math.floor(Date.now() / 1000);
     const verifier = decodeWordAddress(verifierRaw.slice(2), 0);
@@ -396,18 +400,22 @@ export class LiveRpcClient {
   }
 
   async #probeVerifierParam(verifier) {
-    try {
-      const raw = await this.ethCall(verifier, fnSelector('parameter_set()'));
-      const val = Number(decodeWordUint(raw.slice(2), 0));
-      if (val === 44 || val === 65 || val === 87) return val;
-    } catch {
-      // Fall back to known verifier map
+    for (const sig of ['parameter_set()', 'parameterSet()']) {
+      try {
+        const raw = await this.ethCall(verifier, fnSelector(sig));
+        if (raw && raw.length >= 66) {
+          const val = Number(decodeWordUint(raw.slice(2), 0));
+          if (val === 44 || val === 65 || val === 87) return val;
+        }
+      } catch {
+        // Try alternate ABI selector or known verifier map
+      }
     }
     const lower = verifier.toLowerCase();
     for (const [k, addr] of Object.entries(this.verifierByParam || {})) {
       if (addr.toLowerCase() === lower) return Number(k);
     }
-    return 44;
+    throw new Error(`Cannot determine ML-DSA parameter set for verifier ${verifier}`);
   }
 
   async #discoverAssetCandidates(vault, extraAssets, blockNumber) {
@@ -416,21 +424,24 @@ export class LiveRpcClient {
       const addr = toChecksumAddress(item.address);
       map.set(addr.toLowerCase(), { ...item, address: addr });
     }
-    // Also check Deposited(address,uint256) logs to discover any custom ERC-20 tokens
-    try {
-      const topic0 = keccak256Hex(utf8ToBytes('Deposited(address,uint256)'));
-      const fromBlock = blockNumber > 100_000 ? `0x${(blockNumber - 100_000).toString(16)}` : '0x0';
-      const logs = await this.rpcCall('eth_getLogs', [{ address: vault, topics: [topic0], fromBlock, toBlock: 'latest' }]);
-      for (const log of logs || []) {
-        if (log.topics?.[1]?.length === 66) {
-          const addr = toChecksumAddress(`0x${log.topics[1].slice(26)}`);
-          if (!map.has(addr.toLowerCase())) {
-            map.set(addr.toLowerCase(), { address: addr, symbol: '', name: 'Discovered ERC-20', decimals: 18 });
+    // Check Deposited(address,uint256) logs (with smaller block window fallback for restricted RPCs)
+    const topic0 = keccak256Hex(utf8ToBytes('Deposited(address,uint256)'));
+    for (const span of [100_000, 10_000]) {
+      try {
+        const fromBlock = blockNumber > span ? `0x${(blockNumber - span).toString(16)}` : '0x0';
+        const logs = await this.rpcCall('eth_getLogs', [{ address: vault, topics: [topic0], fromBlock, toBlock: 'latest' }]);
+        for (const log of logs || []) {
+          if (log.topics?.[1]?.length === 66) {
+            const addr = toChecksumAddress(`0x${log.topics[1].slice(26)}`);
+            if (!map.has(addr.toLowerCase())) {
+              map.set(addr.toLowerCase(), { address: addr, symbol: '', name: 'Discovered ERC-20', decimals: 18 });
+            }
           }
         }
+        break;
+      } catch {
+        // Try smaller range or ignore when log ranges are restricted
       }
-    } catch {
-      // Ignore networks where log ranges are restricted
     }
     return [...map.values()];
   }
@@ -616,6 +627,7 @@ export class SandboxVaultEngine {
 
     this.requests = [];
     this.recoveries = [];
+    this.rotationNonce = 0;
     this.preSeededSignatures = new Map();
 
     // Seed Request #0 (ETH payment under largeThreshold, pre-signed by Signer 1 for immediate 2/3 demo)
@@ -707,15 +719,15 @@ export class SandboxVaultEngine {
   }
 
   #reservePolicy(assetRec, amount) {
-    if (amount > assetRec.limits.txLimit) throw new Error('ExceedsTxLimit()');
+    if (amount > assetRec.limits.txLimit) throw new Error('LimitExceeded(Transaction)');
     if (this.blockTimestamp >= assetRec.dailyWindow.start + 86400) {
       assetRec.dailyWindow = { start: this.blockTimestamp, spent: 0n };
     }
     if (this.blockTimestamp >= assetRec.monthlyWindow.start + 30 * 86400) {
       assetRec.monthlyWindow = { start: this.blockTimestamp, spent: 0n };
     }
-    if (assetRec.dailyWindow.spent + amount > assetRec.limits.dailyLimit) throw new Error('ExceedsDailyLimit()');
-    if (assetRec.monthlyWindow.spent + amount > assetRec.limits.monthlyLimit) throw new Error('ExceedsMonthlyLimit()');
+    if (assetRec.dailyWindow.spent + amount > assetRec.limits.dailyLimit) throw new Error('LimitExceeded(Daily)');
+    if (assetRec.monthlyWindow.spent + amount > assetRec.limits.monthlyLimit) throw new Error('LimitExceeded(Monthly)');
     assetRec.dailyWindow.spent += amount;
     assetRec.monthlyWindow.spent += amount;
     return {
@@ -725,18 +737,18 @@ export class SandboxVaultEngine {
   }
 
   #releasePolicy(assetRec, amount, dailyStart, monthlyStart) {
-    if (assetRec.dailyWindow.start === dailyStart) {
+    if (assetRec.dailyWindow.start === dailyStart && this.blockTimestamp < dailyStart + 86400) {
       assetRec.dailyWindow.spent = assetRec.dailyWindow.spent > amount ? assetRec.dailyWindow.spent - amount : 0n;
     }
-    if (assetRec.monthlyWindow.start === monthlyStart) {
+    if (assetRec.monthlyWindow.start === monthlyStart && this.blockTimestamp < monthlyStart + 30 * 86400) {
       assetRec.monthlyWindow.spent = assetRec.monthlyWindow.spent > amount ? assetRec.monthlyWindow.spent - amount : 0n;
     }
   }
 
   #checkQuorum(allowedHashes, required, publicKeys, signatures, digest) {
     if (publicKeys.length !== signatures.length) throw new Error('LengthMismatch()');
+    if (publicKeys.length < required) throw new Error(`QuorumNotMet(): need ${required}, got ${publicKeys.length}`);
     const seen = new Set();
-    let validCount = 0;
     const allowedSet = new Set(allowedHashes.map((h) => h.toLowerCase()));
 
     for (let i = 0; i < publicKeys.length; i++) {
@@ -751,10 +763,7 @@ export class SandboxVaultEngine {
       if (seen.has(keyLower)) throw new Error('DuplicateKey()');
       if (!verdict.valid) throw new Error(`BadSignature(): ${verdict.reason}`);
       seen.add(keyLower);
-      validCount++;
-      if (validCount >= required) return;
     }
-    throw new Error(`QuorumNotMet(): need ${required}, got ${validCount}`);
   }
 
   depositEth(amountWei) {
@@ -797,7 +806,12 @@ export class SandboxVaultEngine {
 
     let executeAfter = this.blockTimestamp;
     if (amount > rec.largeThreshold) executeAfter = this.blockTimestamp + this.timelock;
-    if (deadline <= this.blockTimestamp || deadline <= executeAfter) {
+    if (
+      deadline <= this.blockTimestamp
+      || deadline <= executeAfter
+      || deadline > this.blockTimestamp + 30 * 86400
+      || deadline > 0xffffffffffff
+    ) {
       throw new Error('DeadlinePassed()');
     }
 
@@ -892,10 +906,22 @@ export class SandboxVaultEngine {
     return { txHash: keccak256Hex(utf8ToBytes(`sim-exp-${id}-${this.blockNumber}`)) };
   }
 
-  initiateRecovery({ newSigners, newThreshold, publicKeys, signatures }) {
-    if (!newSigners.length || newThreshold < 1 || newThreshold > newSigners.length) {
+  #validateSignerSet(newSigners, newThreshold) {
+    if (!newSigners.length || newSigners.length > 255 || newThreshold < 1 || newThreshold > newSigners.length) {
       throw new Error('InvalidSignerSet()');
     }
+    const seen = new Set();
+    for (const h of newSigners) {
+      const lower = String(h || '').toLowerCase();
+      if (/^0x0{64}$/.test(lower) || seen.has(lower)) {
+        throw new Error('InvalidSignerSet()');
+      }
+      seen.add(lower);
+    }
+  }
+
+  initiateRecovery({ newSigners, newThreshold, publicKeys, signatures }) {
+    this.#validateSignerSet(newSigners, newThreshold);
     const id = this.recoveries.length;
     const digest = computeRecoveryDigest({
       chainId: this.chainId,
@@ -944,6 +970,24 @@ export class SandboxVaultEngine {
     this.threshold = rec.newThreshold;
     this.blockNumber++;
     return { txHash: keccak256Hex(utf8ToBytes(`sim-rec-exec-${id}-${this.blockNumber}`)) };
+  }
+
+  rotateSigners({ newSigners, newThreshold, publicKeys, signatures }) {
+    this.#validateSignerSet(newSigners, newThreshold);
+    const nonce = this.rotationNonce;
+    const digest = computeRotateDigest({
+      chainId: this.chainId,
+      vault: this.vault,
+      nonce,
+      newSigners,
+      newThreshold,
+    });
+    this.#checkQuorum(this.signers, this.threshold, publicKeys, signatures, digest);
+    this.rotationNonce = nonce + 1;
+    this.signers = [...newSigners];
+    this.threshold = Number(newThreshold);
+    this.blockNumber++;
+    return { nonce, txHash: keccak256Hex(utf8ToBytes(`sim-rotate-${nonce}-${this.blockNumber}`)) };
   }
 
   verifyErc1271({ hashOrMessage, isRawMessage, publicKeys, signatures }) {

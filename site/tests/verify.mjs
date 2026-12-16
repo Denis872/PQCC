@@ -1,9 +1,11 @@
 // Unit & integration test suite for PQCC Vault UI modules (run via: node site/tests/verify.mjs)
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import {
   abiEncode,
   computeRequestDigest,
+  computeRotateDigest,
   decodeGetRecovery,
   decodeGetRequest,
   decodeRevertData,
@@ -12,6 +14,7 @@ import {
   DOMAIN_RECOVERY,
   DOMAIN_RECOVERY_VETO,
   DOMAIN_REQUEST,
+  DOMAIN_ROTATE,
   DOMAIN_WITHDRAW,
   encodeCall,
   encodeErc1271Quorum,
@@ -26,6 +29,7 @@ import {
   DEMO_SANDBOX_IDENTITIES,
   ERC1271_INVALID,
   ERC1271_MAGIC,
+  LiveRpcClient,
   SAFE_1271_MAGIC,
   SandboxVaultEngine,
   ZERO_ADDRESS,
@@ -47,6 +51,7 @@ assert.equal(DOMAIN_WITHDRAW, keccak256Hex('PQCC/v1/vault'));
 assert.equal(DOMAIN_CANCEL, keccak256Hex('PQCC/v1/cancel'));
 assert.equal(DOMAIN_RECOVERY, keccak256Hex('PQCC/v1/recovery'));
 assert.equal(DOMAIN_RECOVERY_VETO, keccak256Hex('PQCC/v1/recovery-veto'));
+assert.equal(DOMAIN_ROTATE, keccak256Hex('PQCC/v1/rotate'));
 assert.equal(DOMAIN_ERC1271, keccak256Hex('PQCC/v1/erc1271'));
 
 // 2. EIP-55 & Units Math
@@ -91,7 +96,8 @@ assert.equal(recDecoded.newThreshold, 2);
 assert.equal(recDecoded.cancelled, true);
 
 assert.match(decodeRevertData(fnSelector('NotSigner()')), /NotSigner/);
-assert.match(decodeRevertData(fnSelector('ExceedsDailyLimit()')), /ExceedsDailyLimit/);
+assert.match(decodeRevertData(encodeCall('LimitExceeded(uint8)', ['uint8'], [1])), /LimitExceeded\(Daily\)/);
+assert.throws(() => abiEncode(['uint8'], [256]), /uint8 out of range/);
 
 // Encode PqVaultFactory.createVault dynamic struct tuple without throwing
 const factoryCalldata = encodeCall(
@@ -179,12 +185,37 @@ assert.throws(
   /DuplicateKey/
 );
 
+// Trailing bad signature beyond required threshold must be rejected (matches PqVault._checkQuorum)
+assert.throws(
+  () =>
+    sim.executeWithdrawal({
+      id: 0,
+      publicKeys: [seededSigs[0].publicKey, sig2.publicKey, s3.seed],
+      signatures: [seededSigs[0].signature, sig2.signature, sig2.signature],
+    }),
+  /NotSigner/
+);
+
 sim.executeWithdrawal({
   id: 0,
   publicKeys: [seededSigs[0].publicKey, sig2.publicKey],
   signatures: [seededSigs[0].signature, sig2.signature],
 });
 assert.equal(sim.requests[0].executed, true);
+
+// Deadline above MAX_REQUEST_TTL (30 days) must reject
+assert.throws(
+  () =>
+    sim.requestWithdrawal({
+      asset: ZERO_ADDRESS,
+      to: '0x90F79bf6EB2c4f870365E785982E1f101E93b906',
+      amount: parseUnits('0.1', 18),
+      deadline: sim.blockTimestamp + 31 * 86400,
+      publicKeyHex: seededSigs[0].publicKey,
+      signatureHex: seededSigs[0].signature,
+    }),
+  /DeadlinePassed/
+);
 
 // Create large withdrawal (> 2 ETH -> 48h timelock)
 const largeAmt = parseUnits('3', 18);
@@ -315,6 +346,76 @@ sim.initiateRecovery({
 sim.advanceTime(7 * 86400 + 1);
 sim.executeRecovery({ id: 1, newSigners: [pkHashA, pkHashB] });
 assert.deepEqual(sim.signers, [pkHashA, pkHashB]);
+
+// Direct quorum rotateSigners works and prevents nonce replay
+const rotDigest = computeRotateDigest({
+  chainId: sim.chainId,
+  vault: sim.vault,
+  nonce: sim.rotationNonce,
+  newSigners: [pkHashB, pkHashA],
+  newThreshold: 2,
+});
+const rotA = signer.signDigest(newSeedA, rotDigest, 44);
+const rotB = signer.signDigest(newSeedB, rotDigest, 44);
+sim.rotateSigners({
+  newSigners: [pkHashB, pkHashA],
+  newThreshold: 2,
+  publicKeys: [rotA.publicKey, rotB.publicKey],
+  signatures: [rotA.signature, rotB.signature],
+});
+assert.deepEqual(sim.signers, [pkHashB, pkHashA]);
+assert.equal(sim.rotationNonce, 1);
+
+// Recovery rejects zero or duplicate hashes
+assert.throws(
+  () => sim.initiateRecovery({ newSigners: ['0x' + '00'.repeat(32)], newThreshold: 1, publicKeys: [], signatures: [] }),
+  /InvalidSignerSet/
+);
+assert.throws(
+  () => sim.initiateRecovery({ newSigners: [pkHashA, pkHashA], newThreshold: 1, publicKeys: [], signatures: [] }),
+  /InvalidSignerSet/
+);
+
+// LiveRpcClient must fail closed when verifier parameter set cannot be probed (never fall back to 44)
+{
+  const dummyVault = '0x2222222222222222222222222222222222222222';
+  const dummyVerifier = '0x3333333333333333333333333333333333333333';
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const { method, params, id } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    let result = '0x';
+    if (method === 'eth_chainId') result = '0xa4b1';
+    else if (method === 'eth_getBlockByNumber') result = { number: '0x1', timestamp: '0x65' };
+    else if (method === 'eth_call') {
+      const sel = params[0].data.slice(0, 10).toLowerCase();
+      if (sel === fnSelector('verifier()')) result = abiEncode(['address'], [dummyVerifier]);
+      else if (sel === fnSelector('policy()') || sel === fnSelector('fee()') || sel === fnSelector('feeRecipient()')) {
+        result = abiEncode(['address'], [ZERO_ADDRESS]);
+      } else if (sel === fnSelector('signers()') || sel === fnSelector('guardians()')) {
+        result = abiEncode(['bytes32[]'], [[DOMAIN_REQUEST]]);
+      } else if (
+        sel === fnSelector('threshold()') || sel === fnSelector('guardianThreshold()')
+        || sel === fnSelector('TIMELOCK()') || sel === fnSelector('RECOVERY_TIMELOCK()')
+        || sel === fnSelector('requestCount()') || sel === fnSelector('recoveryCount()')
+      ) {
+        result = abiEncode(['uint256'], [1n]);
+      } else if (sel === fnSelector('parameter_set()') || sel === fnSelector('parameterSet()')) {
+        result = '0x';
+      }
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const { port } = server.address();
+    const client = new LiveRpcClient({ rpcUrl: `http://127.0.0.1:${port}/`, chainId: 42161 });
+    await assert.rejects(() => client.loadVaultState(dummyVault), /Cannot determine ML-DSA parameter set/);
+  } finally {
+    server.close();
+  }
+}
 
 // Expire withdrawal refunds spent policy budget
 const expDeadline = sim.blockTimestamp + 100;

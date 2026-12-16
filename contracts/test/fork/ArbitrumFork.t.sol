@@ -122,8 +122,8 @@ contract ArbitrumForkTest is Test {
         assertEq(usdc.decimals(), 6);
         assertEq(arb.decimals(), 18);
 
-        verifier = new MockVerifier();
-        factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
+        verifier = new MockVerifier(44);
+        factory = new PqVaultFactory(address(verifier), address(new MockVerifier(65)), address(new MockVerifier(87)));
         vault = PqVault(factory.createVault(44, bytes32(uint256(1)), _defaultConfig(10, FEE_RECIPIENT)));
 
         vm.deal(address(this), 20 ether);

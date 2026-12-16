@@ -7,6 +7,11 @@
       "reason": "Reported on the reentrancy guard itself: _locked is set before the external call and cleared after it. Funds are already debited and the request is marked executed before the transfer (checks-effects-interactions), so a nested call finds _locked == true and reverts."
     },
     {
+      "check": "reentrancy-no-eth",
+      "file": "src/PqVault.sol",
+      "reason": "Reported on the reentrancy guard itself in depositToken: _locked is set before _safeTransferFrom/fee.accrue and cleared after, so nested calls into guarded functions see _locked == _LOCKED and revert."
+    },
+    {
       "check": "write-after-write",
       "file": "src/PqVault.sol",
       "reason": "The same guard variable written twice in one function, by construction: true before the external call, false after it."

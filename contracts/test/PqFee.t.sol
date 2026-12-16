@@ -75,10 +75,10 @@ contract PqFeeTest is Test {
 
     function setUp() public {
         vm.deal(address(this), 10_000 ether);
-        verifier = new MockVerifier();
+        verifier = new MockVerifier(44);
         usdc = new MockERC20();
         usdc.mint(address(this), 10_000_000e6);
-        factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
+        factory = new PqVaultFactory(address(verifier), address(new MockVerifier(65)), address(new MockVerifier(87)));
     }
 
     // -------------------------------------------------------------- direct PqFee
@@ -122,6 +122,15 @@ contract PqFeeTest is Test {
     function test_rejects_zero_recipient_when_rate_nonzero() public {
         vm.expectRevert(PqFee.InvalidConfig.selector);
         new PqFee(address(this), 1, address(0), _twoAssets());
+    }
+
+    function test_rejects_vault_as_fee_recipient_when_rate_nonzero() public {
+        vm.expectRevert(PqFee.InvalidConfig.selector);
+        new PqFee(address(this), 10, address(this), _twoAssets());
+
+        // Direct vault construction also rejects self as feeRecipient.
+        vm.expectRevert(PqFee.InvalidConfig.selector);
+        new PqVault(address(verifier), _config(10, vm.computeCreateAddress(address(this), vm.getNonce(address(this)))));
     }
 
     function test_only_vault_can_accrue_or_consume() public {
@@ -228,6 +237,9 @@ contract PqFeeTest is Test {
 
         uint256 recipientBefore = RECIPIENT.balance;
         uint256 feeBefore = FEE_RECIPIENT.balance;
+        uint256 expectedFee = vault.fee().pending(ETH, 100 ether);
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit PqVault.WithdrawalExecuted(id, 100 ether - expectedFee, expectedFee);
         _execute(vault, id);
 
         uint256 charged = FEE_RECIPIENT.balance - feeBefore;
@@ -249,6 +261,8 @@ contract PqFeeTest is Test {
 
         uint256 recipientBefore = RECIPIENT.balance;
         uint256 feeBefore = FEE_RECIPIENT.balance;
+        vm.expectEmit(true, false, false, true, address(vault));
+        emit PqVault.WithdrawalExecuted(id, 0, 10 ether);
         _execute(vault, id);
 
         assertEq(RECIPIENT.balance - recipientBefore, 0);

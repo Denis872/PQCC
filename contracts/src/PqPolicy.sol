@@ -190,6 +190,7 @@ contract PqPolicy {
     /// @notice Current window state for an asset.
     function spent(address asset) external view returns (Bucket memory daily, Bucket memory monthly) {
         AssetPolicy storage p = _policies[asset];
+        if (!p.active) revert UnknownAsset();
         return (Bucket(p.dailyStart, p.dailySpent), Bucket(p.monthlyStart, p.monthlySpent));
     }
 

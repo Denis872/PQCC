@@ -157,9 +157,9 @@ contract PqErc1271Test is Test {
 
     function setUp() public {
         vm.deal(address(this), 100 ether);
-        verifier = new MockVerifier();
+        verifier = new MockVerifier(44);
         token = new MockERC20();
-        factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
+        factory = new PqVaultFactory(address(verifier), address(new MockVerifier(65)), address(new MockVerifier(87)));
         vault = PqVault(factory.createVault(uint8(44), bytes32(uint256(1)), _config()));
         token.mint(address(this), 1_000_000e6);
     }

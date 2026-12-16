@@ -70,6 +70,32 @@ const feeLog = {
 };
 assert.equal(evaluateLogAlerts(parseVaultLog(feeLog))[0].code, 'FEE_DEFERRED');
 
+// 3b. Parse WithdrawalExecuted(id, payout, feePaid) & SignersRotated -> CRITICAL alert
+const execLog = {
+  address: VAULT,
+  blockNumber: '0x65',
+  transactionHash: '0x' + 'ee'.repeat(32),
+  logIndex: '0x3',
+  topics: [EVENT_TOPICS.WithdrawalExecuted, '0x' + '0'.repeat(63) + '7'],
+  data: abiEncode(['uint256', 'uint256'], [parseUnits('1', 18), 500n]),
+};
+const parsedExec = parseVaultLog(execLog);
+assert.equal(parsedExec.id, 7);
+assert.equal(parsedExec.payout, parseUnits('1', 18));
+assert.equal(parsedExec.feePaid, 500n);
+
+const rotLog = {
+  address: VAULT,
+  blockNumber: '0x65',
+  transactionHash: '0x' + 'ff'.repeat(32),
+  logIndex: '0x4',
+  topics: [EVENT_TOPICS.SignersRotated, '0x' + '0'.repeat(64), '0x' + 'bb'.repeat(32)],
+  data: abiEncode(['uint8'], [2]),
+};
+const parsedRot = parseVaultLog(rotLog);
+assert.equal(parsedRot.nonce, 0);
+assert.equal(evaluateLogAlerts(parsedRot)[0].code, 'SIGNERS_ROTATED');
+
 // 4. Chain health: detect L2 parentHash reorg + sequencer stall
 const healthAlerts = evaluateChainHealth({
   prevBlock: { number: 100, hash: '0x' + '11'.repeat(32), timestamp: 1700000000 },

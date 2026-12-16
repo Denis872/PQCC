@@ -24,9 +24,9 @@ contract PqVaultInvariantTest is Test {
     PqVaultHandler internal handler;
 
     function setUp() public {
-        verifier = new MockVerifier();
+        verifier = new MockVerifier(44);
         usdc = new MockERC20();
-        factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
+        factory = new PqVaultFactory(address(verifier), address(new MockVerifier(65)), address(new MockVerifier(87)));
         vault = PqVault(factory.createVault(uint8(44), bytes32(uint256(1)), _initialConfig()));
         policy = vault.policy();
         handler = new PqVaultHandler(vault, usdc, RECIPIENT, FEE_RECIPIENT);

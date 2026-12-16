@@ -47,7 +47,7 @@ contract PqFee {
     constructor(address vault_, uint16 feeRateBps_, address feeRecipient_, address[] memory assets_) {
         if (vault_ == address(0) || assets_.length == 0) revert InvalidConfig();
         if (feeRateBps_ > MAX_FEE_RATE_BPS) revert FeeRateTooHigh();
-        if (feeRateBps_ > 0 && feeRecipient_ == address(0)) revert InvalidConfig();
+        if (feeRateBps_ > 0 && (feeRecipient_ == address(0) || feeRecipient_ == vault_)) revert InvalidConfig();
 
         vault = vault_;
         feeRateBps = feeRateBps_;

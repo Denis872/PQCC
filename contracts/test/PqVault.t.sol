@@ -8,9 +8,56 @@ import {PqVault} from "../src/PqVault.sol";
 import {PqVaultFactory} from "../src/PqVaultFactory.sol";
 import {FeeOnTransferERC20, MockERC20, MockVerifier} from "./mocks/Mocks.sol";
 
+contract ShortReturnVerifier {
+    function parameter_set() external pure returns (bytes memory) {
+        return hex"2c";
+    }
+}
+
+contract ReentrantDepositToken {
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+    PqVault public target;
+    bytes4 public reentryError;
+
+    function setTarget(PqVault target_) external {
+        target = target_;
+    }
+
+    function mint(address to, uint256 amount) external {
+        balanceOf[to] += amount;
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        return true;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        allowance[from][msg.sender] -= amount;
+        balanceOf[from] -= amount;
+        balanceOf[to] += amount;
+        if (address(target) != address(0)) {
+            try target.depositToken(address(this), 1) {}
+            catch (bytes memory reason) {
+                if (reason.length >= 4) reentryError = bytes4(reason);
+            }
+        }
+        return true;
+    }
+}
+
 contract PqVaultTest is Test {
     PqVault internal vault;
     MockVerifier internal verifier;
+    MockVerifier internal verifier65;
+    MockVerifier internal verifier87;
     MockERC20 internal token;
     MockERC20 internal other;
 
@@ -31,7 +78,9 @@ contract PqVaultTest is Test {
     function setUp() public {
         vm.deal(address(this), 100 ether);
 
-        verifier = new MockVerifier();
+        verifier = new MockVerifier(44);
+        verifier65 = new MockVerifier(65);
+        verifier87 = new MockVerifier(87);
         token = new MockERC20();
         other = new MockERC20();
 
@@ -414,28 +463,84 @@ contract PqVaultTest is Test {
 
         // EOA verifier rejected by factory.
         vm.expectRevert(PqVaultFactory.InvalidVerifier.selector);
-        new PqVaultFactory(address(0xDEAD), address(verifier), address(verifier));
+        new PqVaultFactory(address(0xDEAD), address(verifier65), address(verifier87));
+
+        // Contract missing parameter_set(), returning < 32 bytes, or wrong parameter set is rejected.
+        vm.expectRevert(PqVaultFactory.InvalidVerifier.selector);
+        new PqVaultFactory(address(token), address(verifier65), address(verifier87));
+
+        ShortReturnVerifier shortVerifier = new ShortReturnVerifier();
+        vm.expectRevert(PqVaultFactory.InvalidVerifier.selector);
+        new PqVaultFactory(address(shortVerifier), address(verifier65), address(verifier87));
+
+        vm.expectRevert(PqVaultFactory.InvalidVerifier.selector);
+        new PqVaultFactory(address(verifier65), address(verifier65), address(verifier87));
+    }
+
+    function test_request_enforces_max_request_ttl() public {
+        vault.deposit{value: 1 ether}();
+        uint64 overTtl = uint64(block.timestamp + vault.MAX_REQUEST_TTL() + 1);
+        bytes32 overDigest = vault.requestDigest(0, address(0), RECIPIENT, 0.1 ether, overTtl);
+
+        vm.expectRevert(PqVault.DeadlinePassed.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, overTtl, pkA, abi.encodePacked(overDigest));
+
+        uint64 exactMax = uint64(block.timestamp + vault.MAX_REQUEST_TTL());
+        uint256 id = _request(vault, address(0), RECIPIENT, 0.1 ether, exactMax);
+        assertEq(vault.getRequest(id).deadline, exactMax);
+    }
+
+    function test_deposit_token_blocks_reentrant_callback() public {
+        ReentrantDepositToken hookToken = new ReentrantDepositToken();
+        hookToken.mint(address(this), 1_000);
+
+        address[] memory assets = new address[](1);
+        assets[0] = address(hookToken);
+        PqVault hookVault = new PqVault(
+            address(verifier),
+            PqVault.Config({
+                signers: _signers(),
+                threshold: 2,
+                guardians: _guardians(),
+                guardianThreshold: 2,
+                assets: assets,
+                largeThresholds: _one(100),
+                txLimits: _one(100),
+                dailyLimits: _one(500),
+                monthlyLimits: _one(1000),
+                feeRateBps: 0,
+                feeRecipient: address(0)
+            })
+        );
+        hookToken.approve(address(hookVault), type(uint256).max);
+        hookToken.setTarget(hookVault);
+
+        hookVault.depositToken(address(hookToken), 100);
+        assertEq(hookToken.reentryError(), PqVault.Reentrant.selector);
+        assertEq(hookVault.balanceOf(address(hookToken)), 100);
     }
 
     // ---------------------------------------------------------------- factory
 
     function test_factory_deploys_deterministically() public {
-        PqVaultFactory factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
+        PqVaultFactory factory = new PqVaultFactory(address(verifier), address(verifier65), address(verifier87));
 
         address predicted = vm.computeCreate2Address(
             bytes32(uint256(1)),
-            keccak256(bytes.concat(type(PqVault).creationCode, abi.encode(address(verifier), _config(address(token))))),
+            keccak256(
+                bytes.concat(type(PqVault).creationCode, abi.encode(address(verifier65), _config(address(token))))
+            ),
             address(factory)
         );
 
         address deployed = factory.createVault(uint8(65), bytes32(uint256(1)), _config(address(token)));
 
         assertEq(deployed, predicted);
-        assertEq(factory.verifierFor(65), address(verifier));
+        assertEq(factory.verifierFor(65), address(verifier65));
     }
 
     function test_factory_rejects_unknown_parameter_set() public {
-        PqVaultFactory factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
+        PqVaultFactory factory = new PqVaultFactory(address(verifier), address(verifier65), address(verifier87));
         vm.expectRevert(PqVaultFactory.UnknownParameterSet.selector);
         factory.verifierFor(99);
     }

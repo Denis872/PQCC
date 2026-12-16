@@ -119,7 +119,12 @@ export async function verifyProtocolDeployment(
     }
 
     const vInfo = await assertDeployedCode(rpc, verifierAddr, `Verifier ML-DSA-${paramSet}`);
-    const pHex = await callView(rpc, vInfo.address, 'parameter_set()');
+    let pHex = '';
+    try {
+      pHex = await callView(rpc, vInfo.address, 'parameter_set()');
+    } catch {
+      pHex = await callView(rpc, vInfo.address, 'parameterSet()');
+    }
     const actualParam = Number(decodeWordUint(pHex, 0));
     if (actualParam !== paramSet) {
       throw new Error(`Verifier ${vInfo.address} returned parameter_set()=${actualParam}, expected ${paramSet}`);

@@ -66,7 +66,7 @@ contract PqVaultFactory {
         if (verifier_ == address(0)) revert ZeroAddress();
         if (verifier_.code.length == 0) revert InvalidVerifier();
         (bool ok, bytes memory data) = verifier_.staticcall(abi.encodeWithSignature("parameter_set()"));
-        if (ok && data.length >= 32 && abi.decode(data, (uint256)) != expectedParam) {
+        if (!ok || data.length < 32 || abi.decode(data, (uint256)) != expectedParam) {
             revert InvalidVerifier();
         }
     }

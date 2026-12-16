@@ -195,9 +195,10 @@ function padWordRight(hexNoPrefix) {
   return clean + '0'.repeat(padBytes);
 }
 
-function encodeUint256Word(v) {
+function encodeUint256Word(v, bits = 256) {
   const n = BigInt(v);
-  if (n < 0n || n >= (1n << 256n)) throw new Error('uint256 out of range');
+  const max = 1n << BigInt(bits);
+  if (n < 0n || n >= max) throw new Error(`uint${bits} out of range`);
   return n.toString(16).padStart(64, '0');
 }
 
@@ -239,7 +240,7 @@ function encodeDynamicBytesArray(items) {
 }
 
 function encodeStaticArray(items, encodeWordFn) {
-  return encodeUint256Word(items.length) + items.map(encodeWordFn).join('');
+  return encodeUint256Word(items.length) + items.map((item) => encodeWordFn(item)).join('');
 }
 
 function isDynamicType(type) {
@@ -284,7 +285,13 @@ export function abiEncode(types, values) {
       if (type === 'address') heads[i] = encodeAddressWord(val);
       else if (type === 'bytes32') heads[i] = encodeBytes32Word(val);
       else if (type === 'bool') heads[i] = encodeBoolWord(Boolean(val));
-      else if (type.startsWith('uint')) heads[i] = encodeUint256Word(val);
+      else if (type.startsWith('uint')) {
+        const bits = Number(type.slice(4) || '256');
+        if (!Number.isInteger(bits) || bits < 8 || bits > 256 || bits % 8 !== 0) {
+          throw new Error(`Unsupported uint ABI type: ${type}`);
+        }
+        heads[i] = encodeUint256Word(val, bits);
+      }
       else if (type.startsWith('(')) {
         const inner = splitTupleTypes(type.slice(1, -1));
         heads[i] = normalizeHex(abiEncode(inner, val));
@@ -436,6 +443,7 @@ export const DOMAIN_WITHDRAW = keccak256Hex(utf8ToBytes('PQCC/v1/vault'));
 export const DOMAIN_CANCEL = keccak256Hex(utf8ToBytes('PQCC/v1/cancel'));
 export const DOMAIN_RECOVERY = keccak256Hex(utf8ToBytes('PQCC/v1/recovery'));
 export const DOMAIN_RECOVERY_VETO = keccak256Hex(utf8ToBytes('PQCC/v1/recovery-veto'));
+export const DOMAIN_ROTATE = keccak256Hex(utf8ToBytes('PQCC/v1/rotate'));
 export const DOMAIN_ERC1271 = keccak256Hex(utf8ToBytes('PQCC/v1/erc1271'));
 
 export function computeRequestDigest({ chainId, vault, id, asset, to, amount, deadline }) {
@@ -485,6 +493,16 @@ export function computeRecoveryVetoDigest({ chainId, vault, id }) {
   );
 }
 
+export function computeRotateDigest({ chainId, vault, nonce, newSigners, newThreshold }) {
+  const newSignersHash = computeNewSignersHash(newSigners);
+  return keccak256Hex(
+    abiEncode(
+      ['bytes32', 'uint256', 'address', 'uint256', 'bytes32', 'uint8'],
+      [DOMAIN_ROTATE, BigInt(chainId), vault, BigInt(nonce), newSignersHash, Number(newThreshold)]
+    )
+  );
+}
+
 export function computeErc1271Digest({ chainId, vault, hash }) {
   return keccak256Hex(
     abiEncode(['bytes32', 'uint256', 'address', 'bytes32'], [DOMAIN_ERC1271, BigInt(chainId), vault, hash])
@@ -520,23 +538,31 @@ const KNOWN_ERRORS = [
   'RecoveryNotYetExecutable()',
   'RecoveryHashMismatch()',
   'UnknownAsset()',
-  'ExceedsTxLimit()',
-  'ExceedsDailyLimit()',
-  'ExceedsMonthlyLimit()',
+  'NotVault()',
+  'FeeRateTooHigh()',
+  'ZeroAddress()',
   'UnknownParameterSet()',
   'DeploymentFailed()',
   'InvalidVerifier()',
   'InvalidFeeRate()',
 ];
 
+const LIMIT_KINDS = ['Transaction', 'Daily', 'Monthly'];
+const LIMIT_EXCEEDED_SELECTOR = fnSelector('LimitExceeded(uint8)').toLowerCase();
+
 const ERROR_SELECTORS = Object.fromEntries(
   KNOWN_ERRORS.map((sig) => [fnSelector(sig).toLowerCase(), sig.replace(/\(\)$/, '')])
 );
 
 export function decodeRevertData(data) {
-  const hex = typeof data === 'string' ? data : '';
+  const hex = typeof data === 'string' ? data.toLowerCase() : '';
   if (!hex || !hex.startsWith('0x') || hex.length < 10) return null;
-  const sel = hex.slice(0, 10).toLowerCase();
+  const sel = hex.slice(0, 10);
+  if (sel === LIMIT_EXCEEDED_SELECTOR && hex.length >= 74) {
+    const kindIdx = Number(BigInt(`0x${hex.slice(10, 74)}`));
+    const kindLabel = LIMIT_KINDS[kindIdx] || `Kind#${kindIdx}`;
+    return `LimitExceeded(${kindLabel}) (${sel})`;
+  }
   if (ERROR_SELECTORS[sel]) {
     return `${ERROR_SELECTORS[sel]} (${sel})`;
   }

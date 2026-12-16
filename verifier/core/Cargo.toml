@@ -10,12 +10,13 @@ publish.workspace = true
 [dependencies]
 ml-dsa.workspace = true
 hybrid-array.workspace = true
+zeroize = { version = "1.8", default-features = false, optional = true }
 
 [features]
 default = []
 # Signing is not needed on chain: the verifier only verifies. Wallets and the CLI
 # build this crate with the feature enabled.
-sign = []
+sign = ["dep:zeroize", "ml-dsa/zeroize"]
 
 [dev-dependencies]
 hex = "0.4"

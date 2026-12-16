@@ -203,8 +203,11 @@ pub fn public_key_from_seed<P: MlDsaParams>(
         });
     }
 
-    let seed = Seed::try_from(seed).map_err(|_| Error::SeedLength { expected: SEED_LEN })?;
+    #[cfg_attr(not(feature = "sign"), allow(unused_mut))]
+    let mut seed = Seed::try_from(seed).map_err(|_| Error::SeedLength { expected: SEED_LEN })?;
     let signing_key = SigningKey::<P>::from_seed(&seed);
+    #[cfg(feature = "sign")]
+    zeroize::Zeroize::zeroize(&mut seed);
     public_key_out.copy_from_slice(signing_key.verifying_key().encode().as_slice());
     Ok(())
 }
@@ -237,8 +240,9 @@ pub fn sign_deterministic<P: MlDsaParams>(
         });
     }
 
-    let seed = Seed::try_from(seed).map_err(|_| Error::SeedLength { expected: SEED_LEN })?;
+    let mut seed = Seed::try_from(seed).map_err(|_| Error::SeedLength { expected: SEED_LEN })?;
     let signing_key = SigningKey::<P>::from_seed(&seed);
+    zeroize::Zeroize::zeroize(&mut seed);
     let signature = signing_key
         .expanded_key()
         .sign_deterministic(message, context)

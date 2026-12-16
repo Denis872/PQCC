@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
-import { computeRequestDigest, keccak256Hex } from '../js/eth.js';
+import { computeErc1271Digest, computeRequestDigest, keccak256Hex } from '../js/eth.js';
+import { recomputeAndAuditIntent } from '../js/airgap-app.js';
 import {
   base45Decode,
   base45Encode,
@@ -218,6 +219,68 @@ for (const l of (craftedFrames.frames.join('\n') + '\n').split(/\r?\n+/).filter(
 }
 assert.equal(spaceOut.complete, true);
 assert.equal(spaceOut.packet.signature, '0x0024');
+
+// Security regression tests for H-01 & L-04:
+// 1. ERC-1271 without rawHash must be rejected both by decodeIntentQr and recomputeAndAuditIntent
+const rawHash = keccak256Hex('erc1271-order');
+const validErcDigest = computeErc1271Digest({
+  chainId: 42161,
+  vault: '0x1294b86822ff4976bfe136cb06cf43ec7fcf2574',
+  hash: rawHash,
+});
+assert.throws(
+  () =>
+    encodeCompactIntentQr({
+      chainId: 42161,
+      vault: '0x1294b86822ff4976bfe136cb06cf43ec7fcf2574',
+      action: 'erc1271',
+      digest,
+    }),
+  /rawHash/
+);
+assert.throws(
+  () =>
+    decodeIntentQr(
+      JSON.stringify({
+        schema: 'pqcc/qr-intent/v1',
+        chainId: 42161,
+        vault: '0x1294b86822ff4976bfe136cb06cf43ec7fcf2574',
+        action: 'erc1271',
+        digest,
+      })
+    ),
+  /rawHash/
+);
+const blindAttempt = recomputeAndAuditIntent({
+  chainId: 42161,
+  vault: '0x1294b86822ff4976bfe136cb06cf43ec7fcf2574',
+  action: 'erc1271',
+  digest,
+});
+assert.equal(blindAttempt.matches, false);
+
+const validErcPayload = encodeIntentQrPayload({
+  chainId: 42161,
+  vault: '0x1294b86822ff4976bfe136cb06cf43ec7fcf2574',
+  action: 'erc1271',
+  rawHash,
+  digest: validErcDigest,
+});
+const validErcDecoded = decodeIntentQr(validErcPayload);
+assert.equal(recomputeAndAuditIntent(validErcDecoded).matches, true);
+
+// 2. Non-20-byte addresses and non-hex PQCC1 headers must reject
+assert.throws(
+  () =>
+    encodeCompactIntentQr({
+      chainId: 42161,
+      vault: '0x1234',
+      action: 'request',
+      digest,
+    }),
+  /20-byte/
+);
+assert.throws(() => new PqQrAssembler().feed('PQCC10G01000000000000BB8'), /Malformed PQCC1 frame header/);
 
 if (dumpBench || dumpAll) {
   benchResults.sampleMatrices.push({

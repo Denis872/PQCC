@@ -19,6 +19,7 @@
 
 use super::{public_key, public_key_hash, sign_digest, verify_signature, ParameterSet};
 use core::ptr::addr_of_mut;
+use zeroize::Zeroize;
 
 const BUFFER_LEN: usize = 16_384;
 
@@ -79,10 +80,16 @@ pub extern "C" fn pq_signature_offset() -> u32 {
     base() + SIGNATURE_OFFSET as u32
 }
 
+fn parse_param(parameter_set: u32) -> Option<ParameterSet> {
+    u16::try_from(parameter_set)
+        .ok()
+        .and_then(ParameterSet::from_number)
+}
+
 /// Writes the public key into the buffer and returns its length, or a negative error.
 #[no_mangle]
 pub extern "C" fn pq_public_key(parameter_set: u32) -> i32 {
-    let Some(set) = ParameterSet::from_number(parameter_set as u16) else {
+    let Some(set) = parse_param(parameter_set) else {
         return -1;
     };
     let buf = buffer();
@@ -97,7 +104,7 @@ pub extern "C" fn pq_public_key(parameter_set: u32) -> i32 {
 /// Writes `keccak256(public_key)` and returns 32, or a negative error.
 #[no_mangle]
 pub extern "C" fn pq_key_hash(parameter_set: u32) -> i32 {
-    let Some(set) = ParameterSet::from_number(parameter_set as u16) else {
+    let Some(set) = parse_param(parameter_set) else {
         return -1;
     };
     let buf = buffer();
@@ -112,7 +119,7 @@ pub extern "C" fn pq_key_hash(parameter_set: u32) -> i32 {
 /// Writes the signature over the digest and returns its length, or a negative error.
 #[no_mangle]
 pub extern "C" fn pq_sign(parameter_set: u32) -> i32 {
-    let Some(set) = ParameterSet::from_number(parameter_set as u16) else {
+    let Some(set) = parse_param(parameter_set) else {
         return -1;
     };
     let buf = buffer();
@@ -128,7 +135,7 @@ pub extern "C" fn pq_sign(parameter_set: u32) -> i32 {
 /// Returns 0 when valid, 1 when not, and a negative number on bad input.
 #[no_mangle]
 pub extern "C" fn pq_verify(parameter_set: u32, key_len: u32, signature_len: u32) -> i32 {
-    let Some(set) = ParameterSet::from_number(parameter_set as u16) else {
+    let Some(set) = parse_param(parameter_set) else {
         return -1;
     };
     let key_len = key_len as usize;
@@ -150,7 +157,7 @@ pub extern "C" fn pq_verify(parameter_set: u32, key_len: u32, signature_len: u32
 /// Wipes the shared linear memory buffer (including `seed` and `digest`) after signing.
 #[no_mangle]
 pub extern "C" fn pq_zeroize() {
-    buffer().fill(0);
+    buffer().zeroize();
 }
 
 #[cfg(test)]
@@ -213,6 +220,10 @@ mod tests {
         assert_eq!(pq_public_key(99), -1);
         assert_eq!(pq_sign(99), -1);
         assert_eq!(pq_verify(99, 0, 0), -1);
+        assert_eq!(pq_public_key((1 << 16) + 44), -1);
+        assert_eq!(pq_key_hash((1 << 16) + 44), -1);
+        assert_eq!(pq_sign((1 << 16) + 44), -1);
+        assert_eq!(pq_verify((1 << 16) + 44, 0, 0), -1);
     }
 
     #[test]

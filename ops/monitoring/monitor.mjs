@@ -26,7 +26,7 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 export const EVENT_SIGNATURES = {
   Deposited: 'Deposited(address,uint256)',
   WithdrawalRequested: 'WithdrawalRequested(uint256,address,address,uint256,uint256,uint64,uint64)',
-  WithdrawalExecuted: 'WithdrawalExecuted(uint256)',
+  WithdrawalExecuted: 'WithdrawalExecuted(uint256,uint256,uint256)',
   WithdrawalCancelled: 'WithdrawalCancelled(uint256)',
   WithdrawalExpired: 'WithdrawalExpired(uint256)',
   FeeCollected: 'FeeCollected(address,uint256)',
@@ -34,6 +34,7 @@ export const EVENT_SIGNATURES = {
   RecoveryInitiated: 'RecoveryInitiated(uint256,bytes32,uint8,uint64)',
   RecoveryVetoed: 'RecoveryVetoed(uint256,bytes32)',
   RecoveryExecuted: 'RecoveryExecuted(uint256,bytes32,uint8)',
+  SignersRotated: 'SignersRotated(uint256,bytes32,uint8)',
   VaultCreated: 'VaultCreated(address,uint8,bytes32)',
 };
 
@@ -80,6 +81,12 @@ export function parseVaultLog(log) {
         executeAfter: Number(readWord(data, 96)),
       };
     case 'WithdrawalExecuted':
+      return {
+        ...base,
+        id: Number(BigInt(log.topics[1])),
+        payout: data.length >= 128 ? readWord(data, 0) : 0n,
+        feePaid: data.length >= 128 ? readWord(data, 32) : 0n,
+      };
     case 'WithdrawalCancelled':
     case 'WithdrawalExpired':
       return { ...base, id: Number(BigInt(log.topics[1])) };
@@ -100,6 +107,13 @@ export function parseVaultLog(log) {
       return {
         ...base,
         id: Number(BigInt(log.topics[1])),
+        newSignersHash: log.topics[2],
+        newThreshold: Number(readWord(data, 0)),
+      };
+    case 'SignersRotated':
+      return {
+        ...base,
+        nonce: Number(BigInt(log.topics[1])),
         newSignersHash: log.topics[2],
         newThreshold: Number(readWord(data, 0)),
       };
@@ -173,6 +187,15 @@ export function evaluateLogAlerts(parsed, { blockTimestamp = Math.floor(Date.now
       code: parsed.event === 'RecoveryVetoed' ? 'RECOVERY_VETOED' : 'RECOVERY_EXECUTED',
       vault: parsed.address,
       summary: `${parsed.event} for recovery #${parsed.id}.`,
+      txHash: parsed.txHash,
+      blockNumber: parsed.blockNumber,
+    });
+  } else if (parsed.event === 'SignersRotated') {
+    alerts.push({
+      severity: 'CRITICAL',
+      code: 'SIGNERS_ROTATED',
+      vault: parsed.address,
+      summary: `Signer quorum rotated (nonce #${parsed.nonce}, new threshold=${parsed.newThreshold}).`,
       txHash: parsed.txHash,
       blockNumber: parsed.blockNumber,
     });

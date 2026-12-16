@@ -8,6 +8,12 @@ pragma solidity 0.8.28;
 ///      not verify. The real verifier is covered by the ACVP vectors and the devnode
 ///      deployment.
 contract MockVerifier {
+    uint256 public immutable parameter_set;
+
+    constructor(uint256 parameterSet_) {
+        parameter_set = parameterSet_;
+    }
+
     function verify(bytes calldata, bytes calldata signature, bytes32 digest) external pure returns (bool) {
         if (signature.length != 32) return false;
         bytes32 value;

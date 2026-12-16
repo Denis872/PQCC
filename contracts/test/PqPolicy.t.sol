@@ -162,6 +162,9 @@ contract PqPolicyTest is Test {
     function test_unknown_asset() public {
         vm.expectRevert(PqPolicy.UnknownAsset.selector);
         policy.reserve(address(0xDEAD), 1);
+
+        vm.expectRevert(PqPolicy.UnknownAsset.selector);
+        policy.spent(address(0xDEAD));
     }
 
     // -------------------------------------------------------------- validation

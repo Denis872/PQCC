@@ -28,7 +28,7 @@ contract PqRecoveryTest is Test {
 
     function setUp() public {
         vm.deal(address(this), 100 ether);
-        verifier = new MockVerifier();
+        verifier = new MockVerifier(44);
         vault = new PqVault(address(verifier), _config());
         vault.deposit{value: 5 ether}();
     }
@@ -245,6 +245,39 @@ contract PqRecoveryTest is Test {
         vault.executeWithdrawal(id, keys, sigs);
 
         assertEq(address(vault).balance, 5 ether);
+    }
+
+    function test_quorum_rotate_signers_ejects_compromised_signer_and_prevents_veto_griefing() public {
+        // Compromised single signer (pkA) tries to grief by filling requests and vetoing guardian recovery.
+        uint64 maxTtlDeadline = uint64(block.timestamp + vault.MAX_REQUEST_TTL());
+        _request(address(0), RECIPIENT, 1 ether, maxTtlDeadline, pkA);
+        uint256 recId = _initiate(_newSigners(), 2);
+        _veto(recId, pkA);
+        assertEq(vault.getRecovery(recId).cancelled, true);
+
+        // Honest 2-of-3 quorum (pkB, pkC) rotates pkA out directly without waiting for recovery or being vetoed.
+        bytes32[] memory rotated = _threeSigners();
+        uint256 nonce = vault.rotationNonce();
+        bytes32 rotDigest = vault.rotateDigest(nonce, rotated, 2);
+        (bytes[] memory keys, bytes[] memory sigs) = _pair(pkB, pkC, rotDigest);
+
+        // Guardian or below-quorum rotation fails.
+        (bytes[] memory gKeys, bytes[] memory gSigs) = _pair(pkG1, pkG2, rotDigest);
+        vm.expectRevert(PqVault.NotSigner.selector);
+        vault.rotateSigners(rotated, 2, gKeys, gSigs);
+
+        vault.rotateSigners(rotated, 2, keys, sigs);
+        assertEq(vault.rotationNonce(), nonce + 1);
+        _assertSigners(rotated);
+
+        // Replaying the same rotation signatures fails because rotationNonce incremented.
+        vm.expectRevert(PqVault.BadSignature.selector);
+        vault.rotateSigners(rotated, 2, keys, sigs);
+
+        // Ejected pkA can no longer open requests or veto subsequent recoveries.
+        bytes32 d = vault.requestDigest(vault.requestCount(), address(0), RECIPIENT, 0.1 ether, maxTtlDeadline);
+        vm.expectRevert(PqVault.NotSigner.selector);
+        vault.requestWithdrawal(address(0), RECIPIENT, 0.1 ether, maxTtlDeadline, pkA, abi.encodePacked(d));
     }
 
     // ---------------------------------------------------------------- helpers

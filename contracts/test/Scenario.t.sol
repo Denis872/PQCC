@@ -48,6 +48,8 @@ contract ScenarioTest is Test {
     PqVaultFactory internal factory;
     PqVault internal vault;
     MockVerifier internal verifier;
+    MockVerifier internal verifier65;
+    MockVerifier internal verifier87;
     MockERC20 internal usdc;
 
     address internal constant VENDOR = address(0xB0B);
@@ -66,11 +68,13 @@ contract ScenarioTest is Test {
 
     function setUp() public {
         vm.deal(address(this), 100 ether);
-        verifier = new MockVerifier();
+        verifier = new MockVerifier(44);
+        verifier65 = new MockVerifier(65);
+        verifier87 = new MockVerifier(87);
         usdc = new MockERC20();
         usdc.mint(address(this), 1_000_000e6);
 
-        factory = new PqVaultFactory(address(verifier), address(verifier), address(verifier));
+        factory = new PqVaultFactory(address(verifier), address(verifier65), address(verifier87));
         vault = PqVault(factory.createVault(uint8(44), bytes32(uint256(1)), _config()));
         usdc.approve(address(vault), type(uint256).max);
     }

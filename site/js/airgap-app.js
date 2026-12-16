@@ -8,8 +8,11 @@ import {
   computeRecoveryVetoDigest,
   computeRequestDigest,
   computeWithdrawDigest,
+  formatUnits,
+  isAddress,
   isHex,
   shortHex,
+  toChecksumAddress,
 } from './eth.js';
 import {
   decodeIntentQr,
@@ -29,6 +32,27 @@ import {
 const $ = (id) => document.getElementById(id);
 
 const DEMO_SIGNER_2_SEED = '0x2222222222222222222222222222222222222222222222222222222222222222';
+const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
+
+// Local static asset registry so offline signer never relies on unauthenticated `symbol` labels.
+const TRUSTED_ASSETS = {
+  1: { [ZERO_ADDRESS]: { symbol: 'ETH', decimals: 18 } },
+  42161: {
+    [ZERO_ADDRESS]: { symbol: 'ETH', decimals: 18 },
+    '0xaf88d065e77c8cc2239327c5edb3a432268e5831': { symbol: 'USDC', decimals: 6 },
+    '0x912ce59144191c1204e64559fe8253a0e49e6548': { symbol: 'ARB', decimals: 18 },
+    '0x82af49447d8a07e3bd95bd0d56f35241523fbab1': { symbol: 'WETH', decimals: 18 },
+  },
+  421614: {
+    [ZERO_ADDRESS]: { symbol: 'ETH', decimals: 18 },
+    '0x75faf114eafb1bdbe2f0316df893fd58ce46aa4d': { symbol: 'USDC', decimals: 6 },
+  },
+  412346: {
+    [ZERO_ADDRESS]: { symbol: 'ETH', decimals: 18 },
+    '0xaf88d065e77c8cc2239327c5edb3a432268e5831': { symbol: 'USDC', decimals: 6 },
+    '0x912ce59144191c1204e64559fe8253a0e49e6548': { symbol: 'ARB', decimals: 18 },
+  },
+};
 
 const state = {
   wasm: null,
@@ -80,7 +104,7 @@ function initChrome() {
   menu?.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setMenu(false)));
 }
 
-function recomputeAndAuditIntent(intent) {
+export function recomputeAndAuditIntent(intent) {
   let expectedDigest = null;
   if (intent.action === 'request') {
     expectedDigest = computeRequestDigest({
@@ -115,13 +139,17 @@ function recomputeAndAuditIntent(intent) {
       id: intent.targetId,
     });
   } else if (intent.action === 'erc1271') {
-    // For ERC-1271, asset holds the first 20B or raw hash comes separately; trust payload digest when raw hash absent
-    expectedDigest = intent.rawHash
-      ? computeErc1271Digest({ chainId: intent.chainId, vault: intent.vault, hash: intent.rawHash })
-      : intent.digest;
+    if (!isHex(intent.rawHash, 32)) {
+      return { expectedDigest: null, matches: false, reason: 'ERC-1271 intent requires explicit 32-byte rawHash' };
+    }
+    expectedDigest = computeErc1271Digest({ chainId: intent.chainId, vault: intent.vault, hash: intent.rawHash });
+  } else {
+    return { expectedDigest: null, matches: false, reason: `Unsupported intent action: ${intent.action}` };
   }
 
-  const matches = expectedDigest && expectedDigest.toLowerCase() === intent.digest.toLowerCase();
+  const matches = Boolean(
+    expectedDigest && isHex(intent.digest, 32) && expectedDigest.toLowerCase() === intent.digest.toLowerCase()
+  );
   return { expectedDigest, matches };
 }
 
@@ -173,7 +201,7 @@ function parseIntentInput() {
 
   try {
     const intent = decodeIntentQr(raw);
-    const { expectedDigest, matches } = recomputeAndAuditIntent(intent);
+    const { expectedDigest, matches, reason } = recomputeAndAuditIntent(intent);
     state.parsedIntent = intent;
     state.intentVerified = Boolean(matches);
 
@@ -190,14 +218,42 @@ function parseIntentInput() {
       ? new Date(intent.deadline * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
       : '—';
 
-    grid.innerHTML = `
-      <dt>Chain / Vault</dt><dd>Chain ${escapeHtml(intent.chainId)} · ${escapeHtml(intent.vault)}</dd>
-      <dt>Destination</dt><dd><span class="verify-address">${escapeHtml(intent.to)}</span></dd>
-      <dt>Asset / Units</dt><dd>${escapeHtml(intent.symbol || 'ASSET')} (${escapeHtml(intent.amountRaw)} base units)</dd>
-      <dt>Deadline</dt><dd>${escapeHtml(dlText)}</dd>
-      <dt>Claimed Digest</dt><dd>${escapeHtml(intent.digest)}</dd>
-      <dt>Recomputed</dt><dd>${escapeHtml(expectedDigest)}</dd>
-    `;
+    if (intent.action === 'request' || intent.action === 'execute') {
+      const assetAddr = isAddress(intent.asset) ? toChecksumAddress(intent.asset) : String(intent.asset || '');
+      const known = TRUSTED_ASSETS[Number(intent.chainId)]?.[assetAddr.toLowerCase()];
+      const assetDisplay = assetAddr === ZERO_ADDRESS
+        ? `${ZERO_ADDRESS} (Native ETH)`
+        : known
+          ? `${assetAddr} (${known.symbol})`
+          : `${assetAddr} [UNVERIFIED TOKEN · claimed "${intent.symbol || '?'}"]`;
+      const amountDisplay = known
+        ? `${formatUnits(BigInt(intent.amountRaw), known.decimals, known.decimals)} ${known.symbol} (${intent.amountRaw} base units)`
+        : `${intent.amountRaw} base units (decimals unverified)`;
+
+      grid.innerHTML = `
+        <dt>Chain / Vault</dt><dd>Chain ${escapeHtml(intent.chainId)} · ${escapeHtml(intent.vault)}</dd>
+        <dt>Asset Contract</dt><dd><span class="verify-address">${escapeHtml(assetDisplay)}</span></dd>
+        <dt>Destination</dt><dd><span class="verify-address">${escapeHtml(intent.to)}</span></dd>
+        <dt>Amount</dt><dd>${escapeHtml(amountDisplay)}</dd>
+        <dt>Deadline</dt><dd>${escapeHtml(dlText)}</dd>
+        <dt>Claimed Digest</dt><dd>${escapeHtml(intent.digest)}</dd>
+        <dt>Recomputed</dt><dd>${escapeHtml(expectedDigest || reason || '—')}</dd>
+      `;
+    } else if (intent.action === 'erc1271') {
+      grid.innerHTML = `
+        <dt>Chain / Vault</dt><dd>Chain ${escapeHtml(intent.chainId)} · ${escapeHtml(intent.vault)}</dd>
+        <dt>ERC-1271 rawHash</dt><dd>${escapeHtml(intent.rawHash || 'MISSING — BLOCKED')}</dd>
+        <dt>Claimed Digest</dt><dd>${escapeHtml(intent.digest)}</dd>
+        <dt>Recomputed</dt><dd>${escapeHtml(expectedDigest || reason || '—')}</dd>
+      `;
+    } else {
+      grid.innerHTML = `
+        <dt>Chain / Vault</dt><dd>Chain ${escapeHtml(intent.chainId)} · ${escapeHtml(intent.vault)}</dd>
+        <dt>Target ID</dt><dd>#${escapeHtml(intent.targetId)} (${escapeHtml(intent.action)})</dd>
+        <dt>Claimed Digest</dt><dd>${escapeHtml(intent.digest)}</dd>
+        <dt>Recomputed</dt><dd>${escapeHtml(expectedDigest || reason || '—')}</dd>
+      `;
+    }
   } catch (err) {
     state.parsedIntent = null;
     state.intentVerified = false;
@@ -477,4 +533,6 @@ async function init() {
   }
 }
 
-init();
+if (typeof document !== 'undefined') {
+  init();
+}
