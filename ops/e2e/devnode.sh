@@ -105,13 +105,14 @@ encoded=$(cast abi-encode \
   "$VERIFIER" "$config")
 # Arbitrum charges a transaction's compressed data as L1 poster gas before the EVM runs,
 # which forge script's estimate missed. The devnode starts with a 50 gwei L1 base fee and
-# a 0.1 gwei L2 base fee, so this 6.6 KB initcode costs roughly 32M gas of poster cost
-# alone: 8M was rejected with "intrinsic gas too low". 100M covers the poster cost plus
-# the ~1.4M deployment; Nitro caps only the compute part at its per-transaction limit.
+# a 0.1 gwei L2 base fee, so the ~22 KB vault initcode + constructor calldata (~12.3 KB
+# brotli-fast) costs ~98M gas of poster cost alone plus ~4.4M L2 deployment gas (~102.5M
+# total, exceeding the old 100M cap): 8M was rejected with "intrinsic gas too low". 150M
+# covers the poster cost plus deployment; Nitro caps only the compute part at its per-tx limit.
 #
 # All options must precede --create: it is a clap subcommand, and anything after it is
 # parsed as its code/signature/arguments, not as a cast option.
-if ! receipt=$(cast send --gas-limit 100000000 \
+if ! receipt=$(cast send --gas-limit 150000000 \
   --rpc-url "$RPC_URL" --private-key "$PRIVATE_KEY" --json \
   --create "${bytecode}${encoded#0x}"); then
   echo "$receipt" >&2
@@ -144,7 +145,8 @@ stage deposit "$(send_json "$VAULT" "deposit()" --value 5ether)"
 
 echo "== stage 3: routine payment of 0.5 ETH, two of three signers"
 VENDOR_BEFORE=$(cast balance "$VENDOR" --rpc-url "$RPC_URL")
-deadline=$(( $(date +%s) + 432000 ))
+chain_now=$(cast block latest --field timestamp --rpc-url "$RPC_URL" | awk '{print $1}')
+deadline=$(( chain_now + 432000 ))
 stage request-payment "$(req_withdraw "$ZERO_ASSET" "$VENDOR" 500000000000000000 "$deadline" "$(seed_for 1)")"
 
 PAYMENT_ID=$(read_id)
