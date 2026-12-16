@@ -67,7 +67,7 @@
    - 12 юнит-тестов `wallet` + `node wallet/demo/smoke.mjs` + `node site/tests/verify.mjs` + `node site/tests/verify-qr.mjs`.
 3. **Воспроизводимая сборка и SBOM (`8.1`):**
    - Скрипт [ops/release/build_manifest.py](../ops/release/build_manifest.py) формирует CycloneDX 1.5 `sbom.cdx.json`, `CHECKSUMS.sha256` и `release-manifest.json`;
-   - Workflow [.github/workflows/freeze.yml](../.github/workflows/freeze.yml) собирает код на двух независимых раннерах (`workspace-alpha` и `workspace-beta`) и сверяет побитное равенство SHA-256 всех контрактов и WASM-модулей.
+   - Workflow [.github/workflows/freeze.yml](../.github/workflows/freeze.yml) собирает код на двух независимых раннерах (`build-machine-a` и `build-machine-b` с `--remap-path-prefix`) и сверяет побитное равенство SHA-256 всех контрактов и WASM-модулей.
 
 ---
 

@@ -34,7 +34,7 @@
 
 ## 3. Воспроизводимость сборки и контроль релиза (`8.1`)
 
-- Целевой тег заморозки: `v1.0.0-rc1` (прогоняется в [.github/workflows/freeze.yml](../../.github/workflows/freeze.yml) на двух независимых раннерах `ubuntu-latest` и `ubuntu-24.04-arm`).
+- Целевой тег заморозки: `v1.0.0-rc1` (прогоняется в [.github/workflows/freeze.yml](../../.github/workflows/freeze.yml) на двух независимых раннерах `build-machine-a` и `build-machine-b`).
 - Манифест, хеши и SBOM CycloneDX 1.5 формируются [ops/release/build_manifest.py](../../ops/release/build_manifest.py).
 - Тестовое покрытие к моменту заморозки: `109` Foundry-тестов (`102` записи в `.gas-snapshot`, `1` deep invariant до `1 000 000` вызовов, `6` форк-тестов Arbitrum One), `>= 10^6` дифференциальных сравнений с `liboqs 0.15.0`, `wallet` + `site/tests/verify.mjs` + `verify-qr.mjs` + `ops/monitoring/monitor.test.mjs` + `ops/deploy/verify_deployment.test.mjs`.
 
