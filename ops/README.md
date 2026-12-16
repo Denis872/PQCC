@@ -12,7 +12,7 @@ into the repository.
 | `hosting/` | nginx and systemd configuration for the landing page |
 | `runbooks/` | 10 incident response scenarios, timelock/L1 escalation & templates ([ops/runbooks/README.md](runbooks/README.md)) |
 | `monitoring/` | vault event poller, `< 1 min` alert webhook & TVL metrics ([ops/monitoring/README.md](monitoring/README.md)) |
-| `deploy/` | hardware-multisig ceremony & key isolation ([ops/deploy/README.md](deploy/README.md)) |
+| `deploy/` | hardware-multisig ceremony, key isolation & post-deploy check ([ops/deploy/README.md](deploy/README.md), [verify_deployment.mjs](deploy/verify_deployment.mjs)) |
 | `release/` | CycloneDX 1.5 SBOM & deterministic build manifest verifier ([ops/release/build_manifest.py](release/build_manifest.py)) |
 | `bench/` / `ci/` / `e2e/` | QR size/error benchmarks, CI linters/gates, and Nitro devnode e2e harness |
 

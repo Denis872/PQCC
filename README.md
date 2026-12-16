@@ -70,11 +70,13 @@ internal estimate, not a certified metric:
   hash verifier ([ops/release/build_manifest.py](ops/release/build_manifest.py)), full audit dossier with
   known limitations ([docs/audit-package.md](docs/audit-package.md)), and standalone Protection
   Boundaries page ([site/boundaries.html](site/boundaries.html)).
-- **Operations & Deploy (`9.2` / `9.3` / `9.4`).** Real-time event monitor & TVL reporter with
+- **Operations & Deploy (`9.2` / `9.3` / `9.4` / `12.x`).** Real-time event monitor & TVL reporter with
   failover RPC and `< 1 min` alert SLA ([ops/monitoring/monitor.mjs](ops/monitoring/monitor.mjs)),
   10 incident runbook scenarios & partner templates ([ops/runbooks/README.md](ops/runbooks/README.md)),
-  and Foundry/hardware-multisig deployment ceremony ([contracts/script/DeployProtocol.s.sol](contracts/script/DeployProtocol.s.sol),
-  [ops/deploy/README.md](ops/deploy/README.md)).
+  Foundry/hardware-multisig deployment ceremony ([contracts/script/DeployProtocol.s.sol](contracts/script/DeployProtocol.s.sol),
+  [ops/deploy/README.md](ops/deploy/README.md)), post-deploy launch-limit verifier
+  ([verify_deployment.mjs](ops/deploy/verify_deployment.mjs)), and the Gate 0 readiness protocol
+  ([docs/gates/gate-0.md](docs/gates/gate-0.md)).
 - **CI.** Formatting, clippy, Rust and Solidity tests, gas snapshot regression
   gate (`contracts/.gas-snapshot`, +5% limit via `ops/ci/check_gas_snapshot.py`),
   `liboqs` differential suite, security scans, and the devnode scenario;

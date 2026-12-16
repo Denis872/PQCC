@@ -54,8 +54,8 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | Контракты | `PqVault`, `PqVaultFactory`, `PqPolicy`, `PqFee`, `IERC1271`; депозиты ETH/ERC-20, авторизованный вывод 2/3, timelock, гардианы, `expireWithdrawal`, лимиты (per-bucket), комиссия 0–25 bps, recovery, ERC-1271 (`0x1626ba7e` + Safe `0x20c13b0b`), инварианты (1M вызовов в `deep`), оптимизация газа `7.3`, **Arbitrum One fork-тесты** (USDC/ARB/Safe v1.4.1/blacklist), `contracts/.gas-snapshot` (98 тестов) | — (ядро + fork готовы) |
 | Кошелёк и UI | Rust/WASM-ядро подписанта (`pq_zeroize`, zero clippy warnings), ABI-smoke, Node-обёртка `wallet/sign.mjs`, e2e через WASM; консоль vault [site/vault.html](site/vault.html) (`5.4`); офлайн air-gap подписант [site/airgap.html](site/airgap.html) и замеры QR (`6.4`: Base45 `12` кадров для `44` / `17–22` для `87` + `.json` fallback в [airgap-qr.md](docs/reports/airgap-qr.md)) | — (инженерная часть закрыта) |
 | E2E | Nitro devnode с настоящим верификатором; CLI + WASM; policy и recovery; реальные ML-DSA-подписи (`devnode.sh` обновлён под `requestDigest` для `F-01`) | исполнение после timelock на цепи (Nitro не умеет двигать время) |
-| CI | `pr.yml` (+ gas snapshot gate `+5%`, `wallet`, `site/tests/verify*.mjs`, `ops/monitoring/monitor.test.mjs`), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `fork.yml`, `deploy-sepolia.yml`, `diff-liboqs.yml`, `freeze.yml` (`8.1` cross-runner SHA-256 + CycloneDX SBOM) | мониторинг в `ops/monitoring/` готов, ждёт боевого деплоя |
-| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, [audit-package.md](docs/audit-package.md) (`8.2`), [site/boundaries.html](site/boundaries.html) (`8.5`), [ops/monitoring/](ops/monitoring/README.md) (`9.2`), [ops/runbooks/](ops/runbooks/README.md) (`9.3`), [ops/deploy/](ops/deploy/README.md) (`9.4`), отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `gas-optimization` (`7.3`), `airgap-qr` (`6.4`) | юр-ревью, репетиция и отправка аудиторам |
+| CI | `pr.yml` (+ gas snapshot gate `+5%`, `wallet`, `site/tests/verify*.mjs`, `ops/monitoring/monitor.test.mjs`, `ops/deploy/verify_deployment.test.mjs`), `security.yml` (+ `verifier/deny.toml`), `e2e-devnode.yml`, `fork.yml`, `deploy-sepolia.yml`, `diff-liboqs.yml`, `freeze.yml` (`8.1` cross-runner SHA-256 + CycloneDX SBOM) | мониторинг и post-deploy check готовы, ждут боевого деплоя |
+| Документы | README, GOAL, dev-plan, ADR-0001…0009, threat model v3, [audit-package.md](docs/audit-package.md) (`8.2`), [site/boundaries.html](site/boundaries.html) (`8.5`), [ops/monitoring/](ops/monitoring/README.md) (`9.2`), [ops/runbooks/](ops/runbooks/README.md) (`9.3`), [ops/deploy/](ops/deploy/README.md) (`9.4`), [gate-0.md](docs/gates/gate-0.md) (`11.4`/`12.5`), отчёты `week-1`, `e2e`, `security-review` (`7.1` + `7.5`), `gas-optimization` (`7.3`), `airgap-qr` (`6.4`) | юр-ревью, репетиция и отправка аудиторам |
 | Gate 0 | 3 критерия из 6: размер, газ, стоимость вывода (на devnode) | Sepolia, два аудита, три LOI |
 
 **Числа, на которые можно ссылаться:**
@@ -176,7 +176,7 @@ CLI-подписант и WASM-подписант, реальный Stylus-ве�
 | 9.2 | Мониторинг, алерты, TVL-дашборд | **Сделано:** [monitor.mjs](ops/monitoring/monitor.mjs) + [monitor.test.mjs](ops/monitoring/monitor.test.mjs) (failover RPC, алерты `< 1 мин` SLA, non-PII TVL-отчёт; в `pr.yml`). Ждёт боевого RPC/деплоя. |
 | 9.3 | Runbook и дежурство | **В работе (`partial`):** [ops/runbooks/README.md](ops/runbooks/README.md) (10 сценариев `RB-01..RB-10`, SLA, шаблоны). Ждёт tabletop-репетицию (`11.3`). |
 | 9.4 | Deploy multisig и процедура ключей | **В работе (`partial`):** [DeployProtocol.s.sol](contracts/script/DeployProtocol.s.sol) и [ops/deploy/README.md](ops/deploy/README.md) (`2-of-3` Safe + Ledger). Ждёт подписей перед деплоем. |
-| 12.x | Arbitrum One deploy, верификация кода, лимиты, Gate 0 review | Не начато. |
+| 12.x | Arbitrum One deploy, верификация кода, лимиты, Gate 0 review | Инструменты пост-деплоя ([verify_deployment.mjs](ops/deploy/verify_deployment.mjs)) и шаблон [docs/gates/gate-0.md](docs/gates/gate-0.md) готовы; запуск ждёт закрытия Sepolia, 2 аудитов и 3 LOI. |
 
 ### 4.4 Phase 2 (после запуска)
 
@@ -331,8 +331,9 @@ air-gapped QR (6.4, site/airgap.html + docs/reports/airgap-qr.md), воспро�
 (8.1, freeze.yml + ops/release/build_manifest.py), пакет аудита (8.2, docs/audit-package.md),
 страница границ защиты (8.5, site/boundaries.html), мониторинг и TVL-дашборд (9.2,
 ops/monitoring/monitor.mjs), 10 runbooks (9.3, ops/runbooks/README.md), процедура
-multisig-деплоя (9.4, contracts/script/DeployProtocol.s.sol + ops/deploy/README.md)
-и e2e на Nitro готовы;
+multisig-деплоя (9.4, contracts/script/DeployProtocol.s.sol + ops/deploy/README.md),
+утилита post-deploy верификации лимитов (ops/deploy/verify_deployment.mjs),
+шаблон протокола Gate 0 (docs/gates/gate-0.md) и e2e на Nitro готовы;
 105 Foundry-тестов (98 в .gas-snapshot, 1 deep invariant, 6 fork); Gate 0 открыт (3/6),
 аудиты 0/2, LOI 0/3, Sepolia заблокирован.
 

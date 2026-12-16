@@ -81,8 +81,18 @@ forge script script/DeployProtocol.s.sol:DeployProtocol \
 ### Шаг 3: Post-deploy верификация, запись артефактов и запуск мониторинга
 
 1. Проверить исходный код `PqVaultFactory` на Arbiscan (`forge verify-contract`).
-2. Развернуть контрольный тестовый `PqVault` с минимальным порогом и прогнать smoke-проверку подписи через [wallet/demo/smoke.mjs](../../wallet/demo/smoke.mjs).
-3. Сохранить json-запись развёртывания `deployments/<network>.json` по схеме [deployments/devnode.json](../../deployments/devnode.json), добавив поля `factory`, `constructor_args`, `verifier_hashes`, `commit`, `timestamp`.
+2. Развернуть контрольный тестовый `PqVault` со стартовыми лимитами (`$1M` max / `$100k/day` по `12.3`) и подтвердить фабрику, `parameter_set()`, инвариант `txLimit * 2 <= dailyLimit` и потолок запуска через [verify_deployment.mjs](verify_deployment.mjs):
+   ```bash
+   node ops/deploy/verify_deployment.mjs \
+     --rpc "$ARB_RPC" \
+     --factory "$FACTORY" \
+     --verifier-44 "$PQCC_VERIFIER_44" \
+     --verifier-65 "$PQCC_VERIFIER_65" \
+     --verifier-87 "$PQCC_VERIFIER_87" \
+     --vault "$SMOKE_VAULT" \
+     --cap "$USDC_ADDR:1000000000000:100000000000:1000000000000"
+   ```
+3. Прогнать smoke-проверку подписи через [wallet/demo/smoke.mjs](../../wallet/demo/smoke.mjs), сохранить json-запись развёртывания `deployments/<network>.json` по схеме [deployments/devnode.json](../../deployments/devnode.json) (`factory`, `constructor_args`, `verifier_hashes`, `commit`, `timestamp`) и зафиксировать итоги в [docs/gates/gate-0.md](../../docs/gates/gate-0.md).
 4. Немедленно запустить [monitor.mjs](../monitoring/monitor.mjs) для отслеживания фабрики и первых хранилищ с SLA `< 1 мин`, сверив алертинг с [ops/runbooks/README.md](../runbooks/README.md).
 
 ---

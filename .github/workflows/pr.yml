@@ -89,11 +89,12 @@ jobs:
       - name: Text encoding
         run: python ops/ci/check_encoding.py
 
-      - name: Vault UI, QR and monitoring tests
+      - name: Vault UI, QR and ops tests
         run: |
           node site/tests/verify.mjs
           node site/tests/verify-qr.mjs
           node ops/monitoring/monitor.test.mjs
+          node ops/deploy/verify_deployment.test.mjs
 
   rust:
     name: rust

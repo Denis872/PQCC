@@ -33,7 +33,7 @@
 | Консоль и EVM-кодек | [site/js/eth.js](../site/js/eth.js), [rpc.js](../site/js/rpc.js), [wasm-signer.js](../site/js/wasm-signer.js), [vault-app.js](../site/js/vault-app.js) | Вычисление доменных digest (`§8 #14/#15`), защита от логирования/сохранения seed, вызов `pq_zeroize()` |
 | Air-gap протокол и QR | [site/js/qr.js](../site/js/qr.js), [site/js/airgap-app.js](../site/js/airgap-app.js), [site/airgap.html](../site/airgap.html) | Отсутствие сети после WASM (§8 #16), независимый пересчёт `digest` на офлайн-устройстве |
 
-**Вне скоупа (`Out-of-Scope`):** маркетинговый лендинг ([site/index.html](../site/index.html)), CI/деплой-скрипты в `ops/` (кроме сборки воспроизводимых артефактов для верификации хешей), внутренние бенчмарки `verifier/cli-bench`.
+**Вне скоупа (`Out-of-Scope`):** маркетинговый лендинг ([site/index.html](../site/index.html)), CI/деплой/операционные скрипты в `ops/` и [DeployProtocol.s.sol](../contracts/script/DeployProtocol.s.sol) (кроме верификации хешей байткода для заморозки и пост-деплойной сверки), внутренние бенчмарки `verifier/cli-bench`, протокол [docs/gates/gate-0.md](gates/gate-0.md).
 
 ---
 

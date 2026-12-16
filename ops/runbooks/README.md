@@ -38,7 +38,7 @@
 - **Немедленные проверки:**
   ```bash
   # Проверить параметры заявки #REQUEST_ID (to, asset, amount, executeAfter, cancelled)
-  cast call "$VAULT" "getRequest(uint256)(address,uint64,address,uint256,uint256,uint64,uint64,uint64,bool,bool)" "$REQUEST_ID" --rpc-url "$ARB_RPC"
+  cast call "$VAULT" "getRequest(uint256)((address,uint64,address,uint256,uint256,uint64,uint64,uint64,bool,bool))" "$REQUEST_ID" --rpc-url "$ARB_RPC"
   ```
 - **Действия по смягчению:**
   1. Немедленно связаться с казначеем/оператором клиента по out-of-band каналу (голосовой звонок / защищённый мессенджер) и подтвердить легитимность `to` и `amount`.
@@ -51,7 +51,7 @@
 - **Триггер:** `CRITICAL` алерт `RECOVERY_INITIATED` при отсутствии согласованной процедуры восстановления у клиента.
 - **Немедленные проверки:**
   ```bash
-  cast call "$VAULT" "getRecovery(uint256)(bytes32,uint8,uint64,bool,bool)" "$RECOVERY_ID" --rpc-url "$ARB_RPC"
+  cast call "$VAULT" "getRecovery(uint256)((bytes32,uint8,uint64,bool,bool))" "$RECOVERY_ID" --rpc-url "$ARB_RPC"
   ```
 - **Действия по смягчению:**
   1. Уведомить всех подписантов клиента (< 15 мин): для блокировки достаточно **1 живого подписанта** из активного набора (кворум не требуется).
@@ -99,7 +99,7 @@
 - **Немедленные проверки:**
   ```bash
   cast call "$VAULT" "requestCount()(uint256)" --rpc-url "$ARB_RPC"
-  cast call "$VAULT" "getRequest(uint256)(address,uint64,address,uint256,uint256,uint64,uint64,uint64,bool,bool)" "$REQUEST_ID" --rpc-url "$ARB_RPC"
+  cast call "$VAULT" "getRequest(uint256)((address,uint64,address,uint256,uint256,uint64,uint64,uint64,bool,bool))" "$REQUEST_ID" --rpc-url "$ARB_RPC"
   ```
 - **Действия по смягчению:**
   1. Найти незакрытые заявки (`executed == false && cancelled == false`), у которых `block.timestamp > deadline`.
